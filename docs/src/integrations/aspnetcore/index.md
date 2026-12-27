@@ -228,13 +228,15 @@ debug entries are off in an application that logs from `Information` up; turn th
 }
 ```
 
-Nothing else in the library logs, so an application that catches `PaginateQueryException` itself gets no entry.
+Nothing else in the library logs, so an application that catches `PaginateQueryException` itself gets no entry. The
+exception it catches can quote the request as it was sent, line breaks included, so clean its text before logging it.
 
 ::: warning A debug entry holds text the caller wrote
-The exception's message can quote the request, and so can the inner exception. The inner one comes from the parser,
-so it can hold the value exactly as it was sent: full length, line breaks included, even where the message above it
-was [shortened and cleaned](/reference/errors/). A sink that writes plain lines of text has to escape or encode it,
-or a caller can forge a log line. ASP.NET Core's JSON console formatter encodes it; the simple one does not.
+The exception's message can quote the request, and so can the inner exception, which comes from the parser and can
+hold a value at its full length. Control characters are left out of both, so a request cannot start a line of its own
+in a plain-text log. An entry that had one to leave out carries a copy of the exception: the `code` and the stack
+traces are the original ones, and an inner exception becomes a plain `System.Exception` whose message starts with the
+original type. The rest of the caller's text stays in the entry, personal data included.
 :::
 
 ---

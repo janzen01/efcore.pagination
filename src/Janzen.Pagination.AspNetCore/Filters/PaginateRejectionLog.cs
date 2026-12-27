@@ -1,8 +1,11 @@
+using Janzen.Pagination.EntityFrameworkCore.Engine;
 using Janzen.Pagination.EntityFrameworkCore.Model;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+
+using System.Runtime.ExceptionServices;
 
 namespace Janzen.Pagination.AspNetCore.Filters;
 
@@ -18,14 +21,48 @@ internal static partial class PaginateRejectionLog {
 	/// <summary>
 	///     Writes the entry for <paramref name="exception" />: a warning when the server cannot parse the type of a
 	///     field it declares filterable, because no value a caller sends with the operator that refused it can work, and
-	///     a debug entry for every other rejection. An application without logging services gets no entry.
+	///     a debug entry for every other rejection. An application without logging services gets no entry. Control
+	///     characters the caller sent are left out, so a request cannot start a line of its own in a plain-text log.
 	/// </summary>
 	public static void Write(HttpContext httpContext, PaginateQueryException exception) {
 		// Annotated as never null, and null all the same on a context built outside a host.
 		if (httpContext.RequestServices?.GetService<ILoggerFactory>()?.CreateLogger(Category) is not { } logger) return;
 
-		if (exception.Code == PaginateQueryError.ValueTypeNotSupported) ValueTypeNotSupported(logger, exception.Message);
-		else QueryRejected(logger, exception.Code, exception);
+		if (exception.Code == PaginateQueryError.ValueTypeNotSupported) ValueTypeNotSupported(logger, PaginateInputGuard.StripControlCharacters(exception.Message));
+		// Asked first, because the copy reads a cause that belongs to a consumer's parser.
+		else if (logger.IsEnabled(LogLevel.Debug)) QueryRejected(logger, exception.Code, WithoutControlCharacters(exception));
+	}
+
+	/// <summary>
+	///     The exception itself, unless the caller's text put a control character into it: then a copy with the same
+	///     code, causes, and stack traces.
+	/// </summary>
+	private static PaginateQueryException WithoutControlCharacters(PaginateQueryException exception) {
+
+		if (!exception.ValueHadControlCharacters && !exception.Message.Any(char.IsControl)) return exception;
+
+		var copy = new PaginateQueryException(PaginateInputGuard.StripControlCharacters(exception.Message), CopyCause(exception.InnerException)!) { Code = exception.Code };
+		CopyStackTrace(exception, copy);
+
+		return copy;
+
+	}
+
+	/// <summary>A cause can be of any type, which nothing here can construct, so the copy names the type in its message.</summary>
+	private static Exception? CopyCause(Exception? cause) {
+
+		if (cause is null) return null;
+
+		var copy = new Exception(PaginateInputGuard.StripControlCharacters($"{cause.GetType()}: {cause.Message}"), CopyCause(cause.InnerException));
+		CopyStackTrace(cause, copy);
+
+		return copy;
+
+	}
+
+	// A cause that was returned rather than thrown, as NodaTime does it, has no stack trace.
+	private static void CopyStackTrace(Exception from, Exception to) {
+		if (from.StackTrace is { } stackTrace) ExceptionDispatchInfo.SetRemoteStackTrace(to, stackTrace);
 	}
 
 	[LoggerMessage(EventId = 1, EventName = "QueryRejected", Level = LogLevel.Debug, Message = "Pagination query rejected with 400: {Code}.")]

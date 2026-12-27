@@ -196,7 +196,11 @@ internal static class PaginateValueConverter {
 			if (TryParseParsable(type, value, field, out var parsable)) return parsable;
 
 		} catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException) {
-			throw new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' is not valid for '{field}'.", ex) { Code = PaginateQueryError.ValueInvalid };
+			throw new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' is not valid for '{field}'.", ex) { Code = PaginateQueryError.ValueInvalid, ValueHadControlCharacters = value.Any(char.IsControl) };
+		} catch (PaginateQueryException rejection) when (value.Any(char.IsControl)) {
+			// A registered parser may reject with this type itself, the way the NodaTime ones do.
+			rejection.ValueHadControlCharacters = true;
+			throw;
 		}
 
 		// ValueTypeNotSupported, not ValueInvalid: the value was never read. Every route above -- the registry, the
