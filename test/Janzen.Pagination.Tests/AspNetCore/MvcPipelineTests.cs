@@ -56,11 +56,15 @@ public sealed class PaginationHostFixture : IAsyncLifetime {
 
 	public HttpClient Client { get; private set; } = null!;
 
+	public CapturingLoggerProvider Log { get; } = new();
+
 	public async ValueTask InitializeAsync() {
 
 		var builder = WebApplication.CreateBuilder();
 		builder.WebHost.UseUrls("http://127.0.0.1:0");
-		builder.Logging.ClearProviders();
+		// The host's own minimum stays at Information, so an entry at debug level proves that naming the category
+		// is what turns it on.
+		builder.Logging.ClearProviders().AddProvider(Log).AddFilter("Janzen.Pagination.AspNetCore", LogLevel.Debug);
 
 		builder.Services.AddPagination(pagination => pagination.AddAspNetCore());
 		builder.Services.AddControllers().AddApplicationPart(typeof(MvcProductsController).Assembly);
@@ -82,6 +86,19 @@ public sealed class PaginationHostFixture : IAsyncLifetime {
 			await TestData.Products().AsQueryable()
 				.PaginateAsync<Product, ProductDto>(http.Request.ToPaginateQuery(), DocumentedConfigProvider.Config, http.Request, ct)
 		);
+
+		// A catch-all takes a path that starts with two slashes, which is the shape that used to put the caller's
+		// text in the host position of every link.
+		_app.MapGet("/{**path}", async (HttpContext http, CancellationToken ct) => {
+
+			var page = await TestData.Products().AsQueryable()
+				.PaginateAsync<Product, ProductDto>(http.Request.ToPaginateQuery(), DocumentedConfigProvider.Config, http.Request, ct);
+
+			http.Response.AddPaginationLinkHeader(page.Links);
+
+			return page;
+
+		});
 
 		await _app.StartAsync();
 
@@ -153,6 +170,23 @@ public sealed class MvcPipelineTests(PaginationHostFixture fixture) : IClassFixt
 		Assert.Equal("application/problem+json", mvc.Content.Headers.ContentType?.MediaType);
 		Assert.Equal(HttpStatusCode.BadRequest, minimal.StatusCode);
 		Assert.Equal("application/problem+json", minimal.Content.Headers.ContentType?.MediaType);
+
+	}
+
+	[Theory]
+	[InlineData("/mvc/products?sortBy=name:UP")]
+	[InlineData("/minimal/products?sortBy=name:UP")]
+	[InlineData("/grouped/products?sortBy=name:UP")]
+	public async Task A_rejected_query_leaves_one_entry_in_the_log(string url) {
+
+		fixture.Log.Entries.Clear();
+		(var response, _) = await GetAsync(url);
+
+		Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+		var entry = Assert.Single(fixture.Log.Entries, entry => entry.Category == "Janzen.Pagination.AspNetCore");
+		Assert.Equal(LogLevel.Debug, entry.Level);
+		Assert.Equal("Sort direction 'UP' is not supported.", entry.Exception?.Message);
 
 	}
 
@@ -245,6 +279,45 @@ public sealed class MvcPipelineTests(PaginationHostFixture fixture) : IClassFixt
 
 		// The deferred error carries its code through the bound request too, not only the message.
 		Assert.Equal(nameof(PaginateQueryError.PageOutOfRange), Json(body).GetProperty("code").GetString());
+
+	}
+
+	/// <summary>
+	///     <c>//evil.example/products</c> is a legal request path, and echoed as it stands it is a reference to
+	///     another host. The URL is absolute here for the same reason: given the relative form, the client itself
+	///     would go to that host.
+	/// </summary>
+	[Fact]
+	public async Task A_request_path_starting_with_two_slashes_never_links_to_another_host() {
+
+		var ct = TestContext.Current.CancellationToken;
+		var requested = new Uri(fixture.Client.BaseAddress!.GetLeftPart(UriPartial.Authority) + "//evil.example/products?limit=3&page=2");
+
+		var response = await fixture.Client.GetAsync(requested, ct);
+		var links = Json(await response.Content.ReadAsStringAsync(ct)).GetProperty("links");
+
+		Assert.Equal(
+			[
+				"/evil.example/products?limit=3&page=1",
+				"/evil.example/products?limit=3&page=1",
+				"/evil.example/products?limit=3&page=3",
+				"/evil.example/products?limit=3&page=3",
+				"/evil.example/products?limit=3&page=2"
+			],
+			new[] { "first", "previous", "next", "last", "current" }.Select(rel => links.GetProperty(rel).GetString())
+		);
+		Assert.Equal(
+			"</evil.example/products?limit=3&page=1>; rel=\"first\", </evil.example/products?limit=3&page=1>; rel=\"prev\", "
+			+ "</evil.example/products?limit=3&page=3>; rel=\"next\", </evil.example/products?limit=3&page=3>; rel=\"last\"",
+			Assert.Single(response.Headers.GetValues("Link"))
+		);
+
+		// Resolved the way a client does it, against the URL it asked for.
+		var next = new Uri(requested, links.GetProperty("next").GetString());
+		Assert.Equal(requested.Authority, next.Authority);
+
+		var followed = Json(await fixture.Client.GetStringAsync(next, ct));
+		Assert.Equal(3, followed.GetProperty("meta").GetProperty("currentPage").GetInt32());
 
 	}
 

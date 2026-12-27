@@ -307,6 +307,15 @@ public static class PaginateQueryableExtensions {
 
 	}
 
+	// Only a relational provider annotates its model with "Relational:" names, and the model is reached through the
+	// query root. A query without an entity root (SqlQuery) exists on relational providers only.
+	internal static bool IsNonRelational(Expression expression) {
+		while (expression is MethodCallExpression { Arguments: [var source, ..] }) expression = source;
+
+		return expression is EntityQueryRootExpression root
+			&& !root.EntityType.Model.GetRuntimeAnnotations().Any(annotation => annotation.Name.StartsWith("Relational:", StringComparison.Ordinal));
+	}
+
 	[RequiresUnreferencedCode(AotIncompatibleMessage)]
 	[RequiresDynamicCode(AotIncompatibleMessage)]
 	private static IQueryable<TEntity> ApplySorts<TEntity>(IQueryable<TEntity> query, IReadOnlyList<(LambdaExpression Selector, bool Descending)> sorts) {
@@ -385,7 +394,7 @@ public static class PaginateQueryableExtensions {
 		bool useDatabaseFunctions = UseDatabaseFunctions(source.Provider);
 		// Resolved per query, so a configuration naming its own strategy is unaffected by whatever the last
 		// AddPagination callback wrote to the process-wide static -- which is how one process serves two providers.
-		var context = new PaginateExpressionContext(useDatabaseFunctions, IsInMemory(source.Provider), config.LikeStrategy ?? PaginateLikeDefaults.Strategy, config.MinSearchLength, config.MaxSearchLength);
+		var context = new PaginateExpressionContext(useDatabaseFunctions, IsInMemory(source.Provider), config.LikeStrategy ?? PaginateLikeDefaults.Strategy, config.MinSearchLength, config.MaxSearchLength, IsNonRelational(source.Expression));
 
 		var query = ApplyFilters(source, request, config, context);
 		query = ApplySearch(query, request, config, context, out var searchBy);

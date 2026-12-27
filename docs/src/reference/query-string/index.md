@@ -273,7 +273,9 @@ WHERE "p"."Status" = @p
 #### `$in` — one of
 
 Comma-separated. On SQLite the list arrives as a single JSON parameter rather than an inlined `IN (…)`, which
-is exactly the point of parameterizing: one cached plan, whatever the list contains.
+is exactly the point of parameterizing: one cached plan, whatever the list contains. `TimeOnly` and `TimeSpan`
+are the exception and send one parameter per value, for a reason given in
+[Performance](/recipes/performance/#index-what-you-exposed-not-what-you-query).
 
 ```http
 ?filter.status=$in:Active,Draft
@@ -448,11 +450,26 @@ Negates the single criterion it prefixes, and the negation reaches the SQL rathe
 ?filter.deletedAt=$not:$null             → WHERE "p"."DeletedAt" IS NOT NULL
 ```
 
-**A `NULL` row matches `$not:<anything>`.** The negation is applied to the whole criterion, null guard
-included, so `?filter.deletedBy=$not:$eq:ann` reads as "deleted by someone other than ann" and also returns
-every row that was never deleted at all. Both legs agree on this, which is why no test comparing them can
-reveal it. When that is not what you want, combine the negation with `$not:$null` on the same field, or
-filter the nullable key instead of the joined value.
+**A `NULL` row matches `$not:<anything>`.** On a field that is not a `FilterableMany` one, the negation is
+applied to the whole criterion, null guard included, so `?filter.deletedBy=$not:$eq:ann` reads as "deleted by
+someone other than ann" and also returns every row that was never deleted at all. Both legs agree on this,
+which is why no test comparing them can reveal it. When that is not what you want, combine the negation with
+`$not:$null` on the same field, or filter the nullable key instead of the joined value.
+
+**On a field declared with `FilterableMany` the negation applies to the element, not to the whole criterion.**
+It stays inside the `EXISTS`, whichever operator it prefixes:
+
+```http
+?filter.reviewer=$not:$eq:ann
+```
+```sql
+WHERE EXISTS (SELECT 1 FROM "Reviews" AS "r" WHERE "p"."Id" = "r"."ProductId" AND "r"."Reviewer" <> @p)
+```
+
+That reads as "has a review by someone other than ann". A product reviewed by both ann and bob matches, and a
+product without reviews never does. It does **not** mean "has no review by ann", and there is no operator for
+that. An element whose value is `NULL` counts as "not ann", and adding `$not:$null` does not rule it out: each
+criterion is an `EXISTS` of its own, and a different element may satisfy the second one.
 
 Repeating a modifier does **not** accumulate it: `$not:$not:$eq:x` is a single negation, not a double one,
 and `$and:$or:` is last-wins. A client that negates a criterion by wrapping its string in `$not:` therefore
@@ -507,7 +524,7 @@ flowchart LR
 | `char` | exactly one character. A space cannot be expressed — an all-whitespace value is read as empty, and empty is a `400`, see below. |
 | `Guid` | any format `Guid.TryParse` accepts |
 | integers (`byte`, `sbyte`, `short`, `ushort`, `int`, `uint`, `long`, `ulong`), `decimal`, `float`, `double` | invariant culture — `.` as the decimal separator and an optional leading sign, with **no group separator**: `1,5` is a `400`, not fifteen. A magnitude the type cannot hold is a `400` too, `NaN` and `Infinity` included — `$gt:1e400` on a `double` would otherwise compare against infinity and answer an empty page indistinguishable from "no rows match". |
-| `DateTime`, `DateTimeOffset` | ISO-8601 with a **mandatory date**: `2026-01-31`, `2026-01-31T23:59`, `2026-01-31T23:59:59` or `2026-01-31T23:59:59.1234567`. The three forms that carry a time may be suffixed `Z` or `+01:00`; the bare date may not, so `2026-01-31Z` is a `400`. A value with no offset is read as **UTC**. A value with no date is a `400` rather than a silent "today", which would make a stored filter link mean something else after midnight. |
+| `DateTime`, `DateTimeOffset` | ISO-8601 with a **mandatory date**: `2026-01-31`, `2026-01-31T23:59`, `2026-01-31T23:59:59` or `2026-01-31T23:59:59.1234567`. The three forms that carry a time may be suffixed `Z` or `+01:00`; the bare date may not, so `2026-01-31Z` is a `400`. A value with no offset is read as **UTC**, and a `DateTime` value is always UTC, which PostgreSQL's `timestamp without time zone` [needs a converter for](/integrations/postgresql/#datetime-in-a-timestamp-column). A value with no date is a `400` rather than a silent "today", which would make a stored filter link mean something else after midnight. |
 | `DateOnly` | `yyyy-MM-dd` only. A value carrying a time (`2026-01-03T10:00:00`) is a `400` rather than a silent match on the whole day. |
 | `TimeOnly` | `HH:mm`, `HH:mm:ss` or `HH:mm:ss.FFFFFFF` — the fractional part is **optional-width**, so one to seven digits are accepted and `10:30:00.5` needs no padding. A value carrying a date is a `400`, for the same reason. |
 | `TimeSpan` | `h:mm`, `h:mm:ss` or `h:mm:ss.FFFFFFF` — fractional digits optional-width here too (.NET's own form, colon required, optionally signed) **or** ISO-8601 `PT2H30M`. The hour component stops at `23`: `24:00:00` is a `400` rather than twenty-four *days*, and a day count is spelled `P5D`. A bare number is a `400` — `TimeSpan.TryParse` would read `2` as two *days*. So is a duration in years or months (`P1M`): those have no fixed length, and answering with a 30-day approximation would be a filter for something the caller did not ask for. |

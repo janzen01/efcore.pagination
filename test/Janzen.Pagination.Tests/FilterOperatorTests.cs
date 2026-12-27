@@ -156,6 +156,64 @@ public sealed class FilterOperatorTests(SqliteFixture fixture) : IClassFixture<S
 		Assertions.HasIds(await Page(Query.Filter("tags", "$contains:green")), 7, 8);
 	}
 
+	/// <summary>Counts what a predicate asks for and how deep it nests, without running it.</summary>
+	private sealed class PredicateShape : ExpressionVisitor {
+
+		private int _level;
+
+		public int Depth { get; private set; }
+
+		public int ContainsCalls { get; private set; }
+
+		public List<string> Values { get; } = [];
+
+		public override Expression? Visit(Expression? node) {
+			Depth = Math.Max(Depth, ++_level);
+			var visited = base.Visit(node);
+			_level--;
+			return visited;
+		}
+
+		protected override Expression VisitMethodCall(MethodCallExpression node) {
+			if (node.Method.Name == nameof(Enumerable.Contains)) ContainsCalls++;
+			return base.VisitMethodCall(node);
+		}
+
+		protected override Expression VisitConstant(ConstantExpression node) {
+			if (node.Value is string value) Values.Add(value);
+			return node;
+		}
+
+	}
+
+	/// <summary>
+	///     A chain of AND-ed conditions is as deep as the list is long, and walking it overflows the stack for a list
+	///     that is long enough. The conditions of one list are therefore joined as a balanced tree.
+	/// </summary>
+	[Theory]
+	[InlineData(true, false, false)]  // a relational database
+	[InlineData(false, true, false)]  // a list
+	[InlineData(true, false, true)]   // an EF Core provider that is not relational
+	[InlineData(false, false, false)] // a LINQ provider that is neither EF Core nor a list
+	public void Contains_on_a_collection_asks_for_each_value_in_a_shallow_tree(bool useDatabaseFunctions, bool inMemory, bool nonRelational) {
+
+		var field = new PaginateScalarFilterField<Product, List<string>>("tags", p => p.Tags, typeof(List<string>), new HashSet<PaginateFilterOperator> { PaginateFilterOperator.Contains });
+		string[] values = [.. Enumerable.Range(1, 1_024).Select(number => $"tag{number}")];
+		var shape = new PredicateShape();
+
+		shape.Visit(field.BuildExpression(
+			Expression.Parameter(typeof(Product), "p"),
+			new PaginateFilterCriterion(PaginateFilterOperator.Contains, string.Join(',', values), false, PaginateFilterConnector.And),
+			new PaginateExpressionContext(useDatabaseFunctions, inMemory, PaginateLikeDefaults.Strategy, 1, 256, nonRelational),
+			values.Length
+		));
+
+		Assert.Equal(values.Length, shape.ContainsCalls);
+		Assert.Equal(values, shape.Values);
+		Assert.InRange(shape.Depth, 1, 29);
+
+	}
+
 	[Fact]
 	public async Task Contains_needs_at_least_one_value() {
 		Assert.Equal("Filter 'tags' requires at least one '$contains' value.", await Rejects(Query.Filter("tags", "$contains:")));
@@ -201,6 +259,21 @@ public sealed class FilterOperatorTests(SqliteFixture fixture) : IClassFixture<S
 	public async Task Repeating_a_collection_filter_ands_the_existence_checks() {
 		// "has a review by ann" AND "has a review by bob" -- two EXISTS clauses, not one element matching both.
 		Assertions.HasIds(await Page(Query.Filter("reviewer", "$eq:ann", "$eq:bob")), 1);
+	}
+
+	[Theory]
+	[InlineData("$not:$eq:ann", new[] { 1 })]
+	[InlineData("$not:$in:ann,bob", new[] { 1 })]
+	[InlineData("$not:$eq:nobody", new[] { 1, 2 })]
+	public async Task Negating_a_collection_filter_negates_it_for_the_element(string criterion, int[] expected) {
+
+		// "Has a review by someone else", not "has no review by ann": product 1 is reviewed by ann and matches, and
+		// products 3 to 8 have no review at all, so nothing about them can.
+		var request = Query.Filter("reviewer", criterion);
+
+		Assertions.HasIds(await Page(request), expected);
+		Assertions.HasIds(await TestData.Products().AsQueryable().PageAsync<ProductDto>(request), expected);
+
 	}
 
 	[Fact]

@@ -5,15 +5,14 @@ ASP.NET Core integration turns into `400 Bad Request` with `title: "Invalid quer
 `detail` — see [ASP.NET Core → Errors](/integrations/aspnetcore/#errors-as-problemdetails) for the wire shape.
 
 The messages are part of the published contract and are written to be safe to show a caller: they name the
-field and the operator, never a column, a table or an inner exception. **One row is the exception and says
-so** — `Filter 'x' does not support operator '$eq' for type 'T'.` names the CLR type, because the type is
-the only thing that identifies which registered type is missing an equality operator.
+field and the operator, never a column, a table or an inner exception.
 
 **Where a caller's own text is echoed back, only two messages sanitize it**: a value that failed conversion,
 and an unrecognized operator token. Both are truncated and stripped of control characters. Everything else —
-a malformed `sortBy` value, an unknown sort direction, a field name, and the three NodaTime conversion
-messages — interpolates the caller's text as sent. A deployment that logs `detail` should treat it as
-caller-controlled: `ProblemDetailsOptions.CustomizeProblemDetails` is where to bound or escape it.
+a malformed `sortBy` value, an unknown sort direction, a field name — interpolates the caller's text as sent. A
+deployment that logs `detail` should treat it as caller-controlled: `ProblemDetailsOptions.CustomizeProblemDetails`
+is where to bound or escape it. The same goes for the entry the ASP.NET Core integration writes to
+[the server log](/integrations/aspnetcore/#in-the-server-log), which customizing the response does not change.
 
 What they **do** name, deliberately, is the ceiling a request exceeded — `at most 100 values`,
 `between 1 and 50`, `at most 10000 rows may be skipped`. Telling a client the limit it just crossed is the
@@ -126,7 +125,6 @@ only as engine-internal backstops and no query string reaches them.
 | `Filter 'x' requires at least one '$contains' value.` | `FilterValueCountInvalid` | `$contains:` on a collection field with an empty list | supply the values the collection must hold |
 | `Filter 'x' supports '$contains' only for string or collection fields.` | `FilterOperatorTypeMismatch` | `$contains` granted to a number, date, or enum field. Not reachable from a request: [`Build()`](../configuration/#filterable) refuses that declaration | use `$eq` or `$in` on a scalar |
 | `Filter 'x' supports string pattern operators only for string fields.` | `FilterOperatorTypeMismatch` | `$sw` or `$ilike` granted to a non-string field. Not reachable from a request: [`Build()`](../configuration/#filterable) refuses that declaration | pattern matching needs a `string` selector |
-| `Filter 'x' does not support operator '$eq' for type 'T'.` | `FilterOperatorTypeMismatch` | `$eq` against a type that defines no equality operator — a plain `struct` registered through [`PaginateTypeSupport`](/integrations/custom-types/), where the compiler writes none. A `record struct` gets one and is unaffected | use `$in`, which compares through `EqualityComparer<T>.Default`, or give the type an `==` operator |
 | `Filter 'x' does not support comparison operators for type 'T'.` | `FilterOperatorTypeMismatch` | `$lt`/`$lte`/`$gt`/`$gte`/`$btw` granted to a type with no ordering — `bool`, and any type registered through [`PaginateTypeSupport`](/integrations/custom-types/) that defines no comparison operators. Not reachable from a request: [`Build()`](../configuration/#filterable) refuses that declaration | there is nothing to order; use `$eq` or `$in`. Numbers, dates, `string`, `Guid`, and enums all compare — see [comparisons](../query-string/#lt-lte-gt-gte-—-comparisons) |
 | `Filter 'x' pattern must be at least N characters.` | `FilterPatternTooShort` | `$ilike`, `$sw` or a string `$contains` whose value is shorter than [`WithMinSearchLength`](../configuration/#withminsearchlength) — a zero-length one included | the same guard `search` obeys: those three emit the identical `LIKE` and are measured the same way |
 | `Filter 'x' pattern must not exceed N characters.` | `FilterPatternTooLong` | the same three operators with a value longer than `MaxSearchLength` | shorten the pattern, or raise the ceiling with [`WithGuards`](../configuration/#withguards) |
@@ -148,7 +146,7 @@ Raised when the text after the operator cannot become the field's CLR type. See
 | `Value 'v' is not a valid duration: a duration in years or months has no fixed length.` | `ValueInvalid` | the same `Y`/`M` refusal on a NodaTime `Duration` field | as above — one rule, two packages, each keeping its own wording |
 | `Value for 'x' must not be empty.` | `ValueEmpty` | an empty or whitespace-only value against a **non-nullable** target that is not `string`. A nullable target reads it as `null` instead, and `string` takes it verbatim | send a value, or use `$null` |
 | `Filter 'x' requires a value; use '$null' to match rows with no value.` | `ValueEmpty` | an empty or whitespace-only value on a filter criterion (`?filter.price=$eq:`), before conversion runs | send a value, or `$null` — which the field has to whitelist, exactly as any other operator does |
-| `Filtering values for 'x' is not supported.` | `ValueTypeNotSupported` | a field whose CLR type has no registered parser, no built-in arm and no `IParsable<TSelf>`. The **type** was refused, so the value was never read — which is what separates this code from `ValueInvalid` | register one with [`PaginateTypeSupport`](/integrations/custom-types/) |
+| `Filtering values for 'x' is not supported.` | `ValueTypeNotSupported` | a field whose CLR type has no registered parser, no built-in arm and no `IParsable<TSelf>`. The **type** was refused, so the value was never read — which is what separates this code from `ValueInvalid`. The [ASP.NET Core integration logs a warning](/integrations/aspnetcore/#in-the-server-log), because the mistake is in the server's configuration | register one with [`PaginateTypeSupport`](/integrations/custom-types/) |
 
 ---
 
@@ -213,3 +211,19 @@ throws its own `InvalidOperationException` ("The LINQ expression … could not b
 PostgreSQL and SQL Server — while the SQLite provider refuses `DateTimeOffset` and `TimeSpan` comparisons
 outright, with or without this library in the picture. "Translatable" is a property of your provider, not of
 the operator; if a filter is offered to callers, exercise it against the provider you deploy on.
+
+**Nor is a value the type can hold and the column cannot.** The value parses, so it reaches the database, and on
+SQL Server the refusal is a `500`:
+
+- A column declared [`datetime`](https://learn.microsoft.com/sql/t-sql/data-types/datetime-transact-sql) starts
+  at 1753-01-01, and
+  [`smalldatetime`](https://learn.microsoft.com/sql/t-sql/data-types/smalldatetime-transact-sql) covers
+  1900-01-01 to 2079-06-06. EF Core maps `DateTime` to `datetime2` by default, which has neither limit.
+- [`time`](https://learn.microsoft.com/sql/t-sql/data-types/time-transact-sql), the default for `TimeSpan`,
+  holds 00:00 up to but not including 24 hours: a negative duration or one of 24 hours or more is refused.
+- A [`decimal`](https://learn.microsoft.com/sql/t-sql/data-types/decimal-and-numeric-transact-sql) with too many
+  integer digits is refused. Extra decimal places are no error at all: they are rounded to the scale of the
+  column's mapping, so the filter answers for the rounded value.
+
+The remedy is a column type or mapping that holds what callers may send. All of this is read from Microsoft's
+documentation and the provider's source and has **not** been executed against this library.

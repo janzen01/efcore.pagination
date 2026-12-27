@@ -42,6 +42,8 @@ internal abstract class PaginateFilterField(
 	private readonly static MethodInfo EnumerableContainsMethod =
 		PaginateExpressionUtils.GetMethodByParameterCount(typeof(Enumerable).GetMethods(), nameof(Enumerable.Contains), 2);
 
+	private readonly static MethodInfo ObjectEqualsMethod = typeof(object).GetMethod(nameof(Equals), [typeof(object)])!;
+
 	// The range branch below is reached for exactly two types, so these are two process constants rather than a
 	// per-criterion name lookup.
 	private readonly static MethodInfo StringCompareToMethod = typeof(string).GetMethod(nameof(IComparable.CompareTo), [typeof(string)])!;
@@ -149,20 +151,20 @@ internal abstract class PaginateFilterField(
 	}
 
 	/// <summary>
-	///     Builds the <c>$eq</c> predicate. The guard mirrors the one <c>BuildComparison</c> has always had: a value
-	///     can parse cleanly and still have no operator for the factory to use — a plain <c>struct</c> registered
-	///     through <c>PaginateTypeSupport</c> declares no <c>op_Equality</c>, and the expression factory answers that
-	///     with an <see cref="InvalidOperationException" />. Unguarded it escaped as a 500 for a request the field's
-	///     own allowlist had permitted, on the one operator of six that was not covered.
+	///     Builds the <c>$eq</c> predicate. A value can parse cleanly and still have no operator for the factory to
+	///     use: a plain <c>struct</c> registered through <c>PaginateTypeSupport</c> declares no <c>op_Equality</c>,
+	///     and <see cref="Expression.Equal(Expression, Expression)" /> answers that with an
+	///     <see cref="InvalidOperationException" />. Such a type is compared through <see cref="object.Equals(object)" />
+	///     instead, which every type has and which EF Core translates to the same <c>col = @p</c>.
 	/// </summary>
-	private BinaryExpression BuildEqualityExpression(Expression valueExpression, string value, PaginateExpressionContext context) {
+	private Expression BuildEqualityExpression(Expression valueExpression, string value, PaginateExpressionContext context) {
 
 		var constant = ConvertValue(value, valueExpression.Type, context);
 
 		try {
 			return Expression.Equal(valueExpression, constant);
-		} catch (InvalidOperationException exception) {
-			throw new PaginateQueryException($"Filter '{Name}' does not support operator '$eq' for type '{Type.Name}'.", exception) { Code = PaginateQueryError.FilterOperatorTypeMismatch };
+		} catch (InvalidOperationException) {
+			return Expression.Call(valueExpression, ObjectEqualsMethod, Expression.Convert(constant, typeof(object)));
 		}
 
 	}
@@ -187,14 +189,21 @@ internal abstract class PaginateFilterField(
 		if (values.Length == 0) throw new PaginateQueryException($"Filter '{Name}' requires at least one '$in' value.") { Code = PaginateQueryError.FilterValueCountInvalid };
 
 		var valueType = valueExpression.Type;
-		var converted = Array.CreateInstance(valueType, values.Length);
-
-		for (int i = 0; i < values.Length; i++) converted.SetValue(ConvertRawValue(values[i], valueType), i);
-
-		Expression valuesExpression = Expression.Constant(converted, converted.GetType());
-		if (context.UseDatabaseFunctions) valuesExpression = PaginateExpressionUtils.ToDatabaseParameter(valuesExpression);
-
 		var containsMethod = EnumerableContainsMethod.MakeGenericMethod(valueType);
+		Expression valuesExpression;
+
+		// A time compared with a column takes one parameter per value. EF Core writes a scalar parameter the way it writes
+		// the column, but on SQLite the JSON of a collection parameter can hold another text: 10:30:00.0000000 for a
+		// TimeOnly the column holds as 10:30:00, 1:00:00 for a TimeSpan it holds as 01:00:00. A bare parameter is the
+		// element of a stored collection itself (FilterableMany over p.Times, t => t), which SQLite reads out of JSON, as
+		// it does the Value or a cast of one. Everything else is taken for a column.
+		if (context.UseDatabaseFunctions && IsTime(Nullable.GetUnderlyingType(valueType) ?? valueType) && Unwrap(valueExpression) is not ParameterExpression) {
+			valuesExpression = Expression.NewArrayInit(valueType, values.Select(item => ConvertValue(item, valueType, context)));
+		} else {
+			var converted = Array.CreateInstance(valueType, values.Length);
+			for (int i = 0; i < values.Length; i++) converted.SetValue(ConvertRawValue(values[i], valueType, context), i);
+			valuesExpression = ToConstant(converted, converted.GetType(), context);
+		}
 
 		return Expression.Call(containsMethod, valuesExpression, valueExpression);
 
@@ -248,7 +257,7 @@ internal abstract class PaginateFilterField(
 			// Compare on the underlying integral type, which is also what the column stores unless the model maps the
 			// enum to text — in which case this filter does not translate, which is exactly how it behaved before.
 			var underlying = Enum.GetUnderlyingType(Type);
-			object? ordinal = Convert.ChangeType(ConvertRawValue(value, Type), underlying, CultureInfo.InvariantCulture);
+			object? ordinal = Convert.ChangeType(ConvertRawValue(value, Type, context), underlying, CultureInfo.InvariantCulture);
 
 			compare = comparison(Expression.Convert(operand, underlying), ToConstant(ordinal, underlying, context));
 
@@ -299,22 +308,20 @@ internal abstract class PaginateFilterField(
 
 		var containsMethod = EnumerableContainsMethod.MakeGenericMethod(elementType);
 
-		var aggregate = values
-			.Select(rawValue => ConvertValue(rawValue, elementType, context))
-			.Select(itemExpression => Expression.Call(containsMethod, collectionExpression, itemExpression))
-			.Aggregate<Expression, Expression?>(null, (current, containsExpression) => current is null
-				? containsExpression
-				: Expression.AndAlso(current, containsExpression)
-			);
+		// Joined as a balanced tree, because a chain nests one level deeper per value and a long list then overflows the stack.
+		var predicates = values.Select(item => (Expression)Expression.Call(containsMethod, collectionExpression, ConvertValue(item, elementType, context))).ToArray();
+		while (predicates.Length > 1) predicates = [.. predicates.Chunk(2).Select(pair => pair.Length == 1 ? pair[0] : Expression.AndAlso(pair[0], pair[1]))];
+
+		var all = predicates[0];
 
 		if (!valueExpression.Type.IsValueType || Nullable.GetUnderlyingType(valueExpression.Type) is not null) {
-			aggregate = Expression.AndAlso(
+			all = Expression.AndAlso(
 				Expression.NotEqual(valueExpression, Expression.Constant(null, valueExpression.Type)),
-				aggregate!
+				all
 			);
 		}
 
-		return aggregate!;
+		return all;
 
 	}
 
@@ -360,7 +367,7 @@ internal abstract class PaginateFilterField(
 	///     Converts a raw string value to a constant of the target type, optionally wrapped in
 	///     <see cref="EF.Parameter{T}" /> for plan reuse.
 	/// </summary>
-	private Expression ConvertValue(string value, Type targetType, PaginateExpressionContext context) { return ToConstant(ConvertRawValue(value, targetType), targetType, context); }
+	private Expression ConvertValue(string value, Type targetType, PaginateExpressionContext context) { return ToConstant(ConvertRawValue(value, targetType, context), targetType, context); }
 
 	/// <summary>
 	///     Parses one criterion value, refusing a blank one first. A blank used to convert to <c>null</c> wherever
@@ -371,12 +378,12 @@ internal abstract class PaginateFilterField(
 	///     400. There is one spelling for "no value" now, and it is the declared one. <c>string</c> is untouched:
 	///     an empty string is a value, not an absence.
 	/// </summary>
-	private object? ConvertRawValue(string value, Type targetType) {
+	private object? ConvertRawValue(string value, Type targetType, PaginateExpressionContext context) {
 		if (targetType != typeof(string) && string.IsNullOrWhiteSpace(value)) {
 			throw new PaginateQueryException($"Filter '{Name}' requires a value; use '$null' to match rows with no value.") { Code = PaginateQueryError.ValueEmpty };
 		}
 
-		return PaginateValueConverter.Convert(value, targetType, Name);
+		return PaginateValueConverter.Convert(value, targetType, Name, context.UseDatabaseFunctions && !context.NonRelational);
 	}
 
 	/// <summary>Wraps an already-converted value as a constant of <paramref name="targetType" />, parameterized as above.</summary>
@@ -394,6 +401,17 @@ internal abstract class PaginateFilterField(
 
 		return values.Length > maxFilterValues ? throw new PaginateQueryException($"Filter '{Name}' accepts at most {maxFilterValues} values.") { Code = PaginateQueryError.TooManyFilterValues } : values;
 	}
+
+	/// <summary>The expression below any casts and any <c>Value</c> of a nullable, in whichever order they are nested.</summary>
+	private static Expression Unwrap(Expression expression) {
+		return expression switch {
+			UnaryExpression { NodeType: System.Linq.Expressions.ExpressionType.Convert } cast => Unwrap(cast.Operand),
+			MemberExpression { Member.Name: "Value", Expression: { } owner } when Nullable.GetUnderlyingType(owner.Type) is not null => Unwrap(owner),
+			_ => expression
+		};
+	}
+
+	private static bool IsTime(Type type) { return type == typeof(TimeOnly) || type == typeof(TimeSpan); }
 
 	private static Type? GetEnumerableElementType(Type type) {
 

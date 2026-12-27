@@ -31,11 +31,13 @@ public sealed record PaginateLinkContext(string Path, IReadOnlyList<KeyValuePair
 	]);
 
 	/// <summary>
-	///     The request path the links are built on, emitted verbatim before the <c>?</c>, so it must <b>already be
-	///     URI-escaped</b>: take <c>PathString.ToUriComponent()</c> in ASP.NET Core, or escape each segment with
-	///     <c>Uri.EscapeDataString</c> and join them with <c>/</c> elsewhere. A path holding a character that
-	///     cannot appear in one — a space, a control character, or <c>? # " &lt; &gt; \ ` ^ { | }</c> — is refused
-	///     here rather than emitted as a link to a different resource.
+	///     The request path the links are built on, emitted before the <c>?</c> without further escaping, so it must
+	///     <b>already be URI-escaped</b>: take <c>PathString.ToUriComponent()</c> in ASP.NET Core, or escape each
+	///     segment with <c>Uri.EscapeDataString</c> and join them with <c>/</c> elsewhere. A path holding a character
+	///     that cannot appear in one — a space, a control character, or <c>? # " &lt; &gt; \ ` ^ { | }</c> — is
+	///     refused here rather than emitted as a link to a different resource. In the links a leading run of slashes
+	///     is reduced to one, because a link starting with <c>//</c> would address another host; this property keeps
+	///     the path as given.
 	/// </summary>
 	public string Path {
 		get;

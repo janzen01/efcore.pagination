@@ -41,7 +41,15 @@ Four cases where the predicate the engine emits is not the one the checklist abo
 | `$sw` on a string, **portable** strategy | `col LIKE 'Wid%'` | the one anchored pattern the engine produces, and a B-tree (`text_pattern_ops` on PostgreSQL, or a C-locale database) serves it as a range scan |
 | `$sw` after `.UsePostgreSql()` | `col ILIKE 'Wid%'` | PostgreSQL serves `ILIKE` from a B-tree **only when the pattern starts with non-alphabetic characters** ([§11.2](https://www.postgresql.org/docs/current/indexes-types.html)), so an alphabetic prefix drops to a sequential scan. A digit-leading SKU, order number or phone prefix is unaffected. Registering the strategy is what makes that choice — see [PostgreSQL](/integrations/postgresql/) |
 | `$ilike` / `$contains` on a string | `col LIKE '%term%'` | never index-servable by a B-tree under either strategy. A `pg_trgm` GIN or GiST index is the answer on PostgreSQL, for both strategies |
-| `$contains` on a **collection** | one `value = ANY(col)` predicate per value, `AND`-ed | a PostgreSQL `array_ops` GIN index indexes `&&`, `@>`, `<@` and `=` over two arrays, not a scalar against an array column, so it does not serve this. The array is unnested per row, and the SQL text grows with the caller's value count |
+| `$contains` on a **collection** | one predicate per value, `AND`-ed: `value = ANY(col)` on a PostgreSQL array column, `col @> to_jsonb(value)` on a `jsonb` list | a PostgreSQL `array_ops` GIN index indexes `&&`, `@>`, `<@` and `=` over two arrays, not a scalar against an array column, so it does not serve the first, and the array is unnested per row. A GIN index on the `jsonb` column serves the second. The SQL text grows with the caller's value count in both |
+
+On PostgreSQL, `$contains` over values projected from a navigation (`r => r.Slots.Select(s => s.StartsAt)`) is one
+subquery per value, and [JIT compilation](https://www.postgresql.org/docs/18/jit-decision.html) can take far longer than
+running them. The server compiles a statement whose estimated cost is above `jit_above_cost`, and the estimate is far
+too high for a table without statistics. Measured over a table of four rows that was never analyzed: 900 values ran into
+the 30-second command timeout on the official PostgreSQL 18.6 image, which comes with JIT, and take about 20 ms on a
+server without it. Keep `maxFilterValues` low on such a field, run `ANALYZE` after filling a table, or turn JIT off for
+the application with `Options=-c jit=off` in the connection string.
 
 `$in` is the well-behaved one: the whole list is sent as a **single** collection parameter, so one SQL shape
 and one plan-cache entry serve every cardinality. That is deliberate and is not configurable — EF Core 10's
@@ -49,6 +57,45 @@ and one plan-cache entry serve every cardinality. That is deliberate and is not 
 `EF.Parameter` before EF sees it. Without the wrap the values would be inlined as literals and you would get
 one statement per distinct list length instead. The emitted shape is `col = ANY(@p)` on PostgreSQL and
 `col IN (SELECT value FROM json_each(@p))` on SQLite, identical at 3, 30, and 100 values.
+
+`$in` over `TimeOnly` and `TimeSpan` is the exception. It sends **each value as a parameter of its own**
+(`col IN (@p, @p1)`), so there the SQL text does follow the length of the list, and every value counts against the
+provider's own limit on parameters. The reason is EF Core's SQLite provider, which writes some times differently into
+the JSON of a collection parameter than into a column, so the two do not compare equal. A `TimeOnly` on a whole second
+is `10:30:00` in the column and `10:30:00.0000000` in the JSON. A `TimeSpan` differs when it is under ten hours
+(`01:00:00` and `1:00:00`), a day or longer (`1.12:00:00` and `1:12:00:00`), or has a fraction of fewer than seven
+digits (`11:00:00.5000000` and `11:00:00.5`).
+
+What is left on SQLite, where an operator misses a value the row does hold:
+
+- `$in` over a `float`, `double`, or `ulong` column still sends one parameter, and misses a `float` that gains digits
+  when the column widens it, such as `0.1`, a `double` between 2^53 and 1e17 that JSON can hold as a different integer,
+  and a `ulong` above `long.MaxValue`. `$eq` finds them.
+- `$in` over a type of your own converted to one of those three, or to one of the two time types, sends one parameter as
+  well, because the engine does not see the conversion. It misses the same values, the times above included. `$eq`
+  finds them.
+- `$contains` over a stored collection of any of these types, `TimeOnly` and `TimeSpan` included (`r => r.Times`), over
+  a query on one (`r => r.Times.Distinct()`, `r => r.Times.Where(…)`), or over a projection of an owned collection
+  mapped to JSON compares each value with JSON, and misses the same values. Over values projected from a navigation
+  (`r => r.Slots.Select(s => s.StartsAt)`) it compares them with the column and finds them.
+- A time inside an owned or complex type mapped to JSON, or computed from a stored collection
+  (`r => r.Times.Max()`): the engine cannot tell it from a column, so neither `$eq` nor `$in` finds one of the times
+  above.
+- `$eq` on an element of a stored collection of times (`FilterableMany("at", r => r.Times, t => t, …)`) does not find
+  them either. `$in` does.
+- `FilterableMany` over a projection with the element itself, or a cast of it, as the value
+  (`r => r.Slots.Select(s => s.StartsAt), t => t`): `$in` takes it for a stored collection and misses the times above.
+  Select from the navigation instead: `r => r.Slots, s => s.StartsAt`.
+- A query whose element is the time itself (a `PaginateConfig<TimeOnly>` over `db.Slots.Select(s => s.StartsAt)`):
+  `$in` misses them for the same reason, and `$eq` finds them.
+
+PostgreSQL has a case of its own: `$contains` over a list of `TimeOnly` inside an owned or complex type mapped to
+`jsonb` finds none of its values. The document holds `10:30:00.0000000`, and the value it is compared with is written
+as `10:30:00`. Keep such a list in an array column of its own if callers filter on it.
+
+The single parameter of `$in` needs a provider that can expand it. On SQL Server that is `OPENJSON`, which requires
+database [compatibility level 130](https://learn.microsoft.com/en-us/sql/t-sql/functions/openjson-transact-sql) or
+higher; this is read from Microsoft's documentation, not executed here.
 
 **The single parameter has a cost on PostgreSQL, and it is worth knowing before you blame the index.** A
 parameter's contents are invisible to the planner, so once a statement is planned generically the row estimate

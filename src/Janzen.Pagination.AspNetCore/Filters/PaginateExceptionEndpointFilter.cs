@@ -18,6 +18,8 @@ public sealed class PaginateExceptionEndpointFilter : IEndpointFilter {
 	///     <c>CustomizeProblemDetails</c> — is applied once, by the framework's problem-details writer, when the
 	///     result executes. Building the payload here as well would run that customizer twice, and the documented
 	///     sample for it adds a key to a dictionary, so the second pass threw and the request came back a 500.
+	///     The rejection and its cause are logged under <c>Janzen.Pagination.AspNetCore</c>, at debug level unless
+	///     the server itself is misconfigured.
 	/// </summary>
 	public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next) {
 
@@ -27,6 +29,8 @@ public sealed class PaginateExceptionEndpointFilter : IEndpointFilter {
 		try {
 			return await next(context);
 		} catch (PaginateQueryException exception) {
+
+			PaginateRejectionLog.Write(context.HttpContext, exception);
 
 			return Results.Problem(
 				detail: exception.Message,

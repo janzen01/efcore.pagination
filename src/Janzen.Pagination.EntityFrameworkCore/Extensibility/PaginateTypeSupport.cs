@@ -26,7 +26,7 @@ namespace Janzen.Pagination.EntityFrameworkCore;
 /// </remarks>
 public static class PaginateTypeSupport {
 
-	private readonly static ConcurrentDictionary<Type, Func<string, object?>> ValueParsers = new();
+	private readonly static ConcurrentDictionary<Type, (Func<string, object?> InMemory, Func<string, object?> Database)> ValueParsers = new();
 	private readonly static ConcurrentDictionary<Type, byte> SimpleTypes = new();
 	private readonly static Lock Gate = new();
 	private static Func<Expression, Type, Expression?>[] _projectionConversions = [];
@@ -40,10 +40,18 @@ public static class PaginateTypeSupport {
 	///     whose type cannot hold one it is that same <c>400</c>, but on a nullable or reference-typed field it reads
 	///     as absence and the filter becomes <c>IS NULL</c>, which is what <c>$null</c> exists for.
 	/// </summary>
-	public static void RegisterValueParser(Type type, Func<string, object?> parser) {
+	public static void RegisterValueParser(Type type, Func<string, object?> parser) { RegisterValueParser(type, parser, parser); }
+
+	/// <summary>
+	///     Registers <paramref name="parser" /> for the in-memory leg and <paramref name="databaseParser" /> for a
+	///     filter that reaches a relational database, for a type whose value has to take another form there. One entry holds
+	///     both, so a later registration through the public overload replaces both.
+	/// </summary>
+	internal static void RegisterValueParser(Type type, Func<string, object?> parser, Func<string, object?> databaseParser) {
 		ArgumentNullException.ThrowIfNull(type);
 		ArgumentNullException.ThrowIfNull(parser);
-		ValueParsers[type] = parser;
+		ArgumentNullException.ThrowIfNull(databaseParser);
+		ValueParsers[type] = (parser, databaseParser);
 	}
 
 	/// <summary>Marks <paramref name="type" /> as a leaf type so the projection builder does not recurse into it.</summary>
@@ -67,10 +75,10 @@ public static class PaginateTypeSupport {
 		}
 	}
 
-	internal static bool TryParseValue(Type type, string value, out object? result) {
+	internal static bool TryParseValue(Type type, string value, bool database, out object? result) {
 
-		if (ValueParsers.TryGetValue(type, out var parser)) {
-			result = parser(value);
+		if (ValueParsers.TryGetValue(type, out var parsers)) {
+			result = (database ? parsers.Database : parsers.InMemory)(value);
 			return true;
 		}
 
