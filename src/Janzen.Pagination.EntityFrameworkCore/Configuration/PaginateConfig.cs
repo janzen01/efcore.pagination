@@ -126,8 +126,8 @@ public interface IPaginateConfig {
 
 	/// <summary>
 	///     Drops the <c>searchBy</c> query parameter from the contract: <c>search</c> then spans every searchable field
-	///     enabled for this caller, a supplied <c>searchBy</c> is neither applied nor validated, and the ASP.NET Core
-	///     OpenAPI transformer stops advertising the parameter. Set by
+	///     enabled for this caller, a supplied <c>searchBy</c> is neither applied nor validated, <c>meta.searchBy</c>
+	///     stays empty, and the ASP.NET Core OpenAPI transformer stops advertising the parameter. Set by
 	///     <see cref="PaginateConfigBuilder{TEntity}.IgnoreSearchByInQueryParam" />.
 	/// </summary>
 	bool IgnoreSearchByInQueryParam { get; }
@@ -655,7 +655,10 @@ public sealed class PaginateConfigBuilder<TEntity> {
 		return this;
 	}
 
-	/// <summary>When enabled, the <c>searchBy</c> query parameter is ignored, and search always spans all searchable fields.</summary>
+	/// <summary>
+	///     When enabled, the <c>searchBy</c> query parameter is ignored, search always spans all searchable fields, and
+	///     <c>meta.searchBy</c> stays empty so the response does not name them.
+	/// </summary>
 	public PaginateConfigBuilder<TEntity> IgnoreSearchByInQueryParam(bool ignore = true) {
 		_ignoreSearchByInQueryParam = ignore;
 		return this;

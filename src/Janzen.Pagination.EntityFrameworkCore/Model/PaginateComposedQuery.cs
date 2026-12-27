@@ -67,7 +67,8 @@ public sealed class PaginateComposedQuery<TEntity> {
 
 	/// <summary>
 	///     The searchable fields the term actually ran over — the request's <c>searchBy</c>, or every configured
-	///     searchable field when it was omitted. Empty when no search ran.
+	///     searchable field when it was omitted. Empty when no search ran, or when the config sets
+	///     <c>IgnoreSearchByInQueryParam()</c>, which withholds the names.
 	/// </summary>
 	public IReadOnlyList<string> SearchBy { get; }
 

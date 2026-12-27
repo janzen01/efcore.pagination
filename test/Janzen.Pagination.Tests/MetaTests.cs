@@ -145,9 +145,16 @@ public sealed class MetaTests(SqliteFixture fixture) : IClassFixture<SqliteFixtu
 	}
 
 	[Fact]
-	public async Task A_searchBy_the_config_ignores_echoes_the_defaults_it_actually_used() {
-		// IgnoreSearchByInQueryParam drops the request's narrowing; the echo has to report what ran, not what was asked.
-		Assert.Equal(["name"], (await Page(Query.Search("Widget", "description"), SearchByIgnored)).Meta.SearchBy);
+	public async Task A_config_that_ignores_searchBy_does_not_name_its_searchable_fields() {
+
+		// IgnoreSearchByInQueryParam keeps the field names from callers, so the echo must not list them either --
+		// while the search itself still runs, over the defaults rather than the requested field.
+		var page = await Page(Query.Search("Widget", "description"), SearchByIgnored);
+
+		Assert.NotEmpty(page.Items);
+		Assert.Equal("Widget", page.Meta.Search);
+		Assert.Empty(page.Meta.SearchBy);
+
 	}
 
 	[Fact]

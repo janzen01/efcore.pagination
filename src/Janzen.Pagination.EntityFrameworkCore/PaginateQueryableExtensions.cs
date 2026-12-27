@@ -121,7 +121,7 @@ public static class PaginateQueryableExtensions {
 	///     Applies the search term and reports through <paramref name="searchFields" /> which searchable fields it
 	///     actually ran over — the request's <c>searchBy</c>, or every configured field when it was omitted. That
 	///     resolution is the half a client cannot perform, so it is what <c>meta.searchBy</c> carries; empty when no
-	///     search ran.
+	///     search ran, or when the config sets <c>IgnoreSearchByInQueryParam()</c>.
 	/// </summary>
 	[RequiresUnreferencedCode(AotIncompatibleMessage)]
 	[RequiresDynamicCode(AotIncompatibleMessage)]
@@ -162,7 +162,9 @@ public static class PaginateQueryableExtensions {
 		var fields = ResolveSearchFields(request, config);
 		if (fields.Count == 0) throw new PaginateQueryException("Search is not configured for this resource.") { Code = PaginateQueryError.SearchNotConfigured };
 
-		searchFields = fields.Select(field => field.Name).ToArray();
+		// Withheld when the config ignores searchBy: that option exists to keep the field names from callers, and
+		// the echo would list every one of them.
+		if (!config.IgnoreSearchByInQueryParam) searchFields = fields.Select(field => field.Name).ToArray();
 
 		var entity = Expression.Parameter(typeof(TEntity), "item");
 
