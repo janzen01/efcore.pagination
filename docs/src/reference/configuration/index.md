@@ -64,8 +64,9 @@ lazily on the first request.
 .WithLimits(defaultLimit: 25, maxLimit: 100)
 ```
 
-**The one required call.** `defaultLimit` is the page size when the request sends no `limit`; `maxLimit` is
-the largest a caller may ask for. There is no implicit default, because the right page size is a property of
+**Required, like [`WithTieBreaker`](#withtiebreaker)**, unless [shared defaults](#shared-defaults) supply both
+values. `defaultLimit` is the page size when the request sends no `limit`; `maxLimit` is the largest a caller
+may ask for. There is no implicit default, because the right page size is a property of
 the resource — how wide the row is, how expensive the projection — not of the library.
 
 An over-limit request is **rejected, never clamped**: `?limit=5000` against `maxLimit: 100` returns
@@ -492,6 +493,10 @@ OpenAPI parameter list reads best in.
 A row whose intermediate is `null` is treated the way the database treats it: the join yields no value, so a
 comparison does not match, a search skips the row, a sort orders it as null, and `$null` **does** match. That
 holds on a plain `IQueryable` too — see [Testing without a database](/recipes/testing/).
+
+In memory it covers a plain chain of properties only. A selector that does more on the way, such as the cast in
+`p => (int?)p.Category!.Id`, throws a `NullReferenceException` there for a row without a category, while a
+database answers normally.
 
 One thing that shape cannot express: `$null` on a **value-typed** nested member. `p => p.Category!.Id` is an
 `int`, and both legs answer "no row is null" from that declared type — the shorthand does not even grant the

@@ -9,7 +9,9 @@ public interface IPaginateLikeStrategy {
 
 	/// <summary>
 	///     The operator that best represents this strategy in generated documentation.
-	///     Return <see langword="null" /> to fall back to the first operator configured on each field.
+	///     Return <see langword="null" /> for no preference: the example is then <c>$eq</c> where the field allows it,
+	///     and otherwise the first operator it allows in the order of <see cref="PaginateFilterOperator" />, with
+	///     <c>$null</c> last.
 	/// </summary>
 	PaginateFilterOperator? PreferredExampleOperator { get; }
 

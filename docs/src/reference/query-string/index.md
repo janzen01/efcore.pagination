@@ -184,8 +184,10 @@ WHERE "p"."Name" LIKE @p ESCAPE '\'
 
 - `%`, `_` and `[` in the term are escaped — hence the `ESCAPE '\'` — so they match literally rather than as
   wildcards. `[` only opens a character range on SQL Server, but escaping it everywhere keeps one pattern
-  correct on the three engines this behavior is verified against — **PostgreSQL, SQLite and SQL Server**,
-  where an escaped character is read as a literal whether or not it is a wildcard. A provider that instead
+  correct on **PostgreSQL, SQLite, and SQL Server**, where an escaped character is read as a literal whether or
+  not it is a wildcard. For SQL Server that is
+  [its documentation](https://learn.microsoft.com/sql/t-sql/language-elements/like-transact-sql) rather than a
+  measurement, see [Integrations](/integrations/). A provider that instead
   requires the escape character to be followed by `%`, `_` or itself will reject `\[`; if you deploy on one,
   supply a [strategy of your own](/integrations/postgresql/#a-strategy-of-your-own).
 - **Matching is over code points, with no Unicode normalization.** `café` typed as `caf` + `é` (NFC) and the

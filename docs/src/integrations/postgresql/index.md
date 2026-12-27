@@ -94,7 +94,8 @@ into a full scan. `[` is in the list for SQL Server's sake, where it opens a cha
 treats `\[` as the literal character, so escaping it costs nothing here.
 
 Registering the strategy also nudges the OpenAPI examples: with PostgreSQL active, a filterable string field
-that allows `ILike` gets `$ilike:…` as its example instead of the field's first configured operator.
+that allows `ILike` gets `$ilike:…` as its example instead of
+[the one it would get otherwise](/integrations/aspnetcore/openapi/).
 
 > `$ilike` without `.UsePostgreSql()` is a plain `LIKE`. The token name describes intent; the guarantee comes
 > from the strategy. On SQL Server the common collations are already case-insensitive, so `LIKE` behaves the
@@ -117,7 +118,7 @@ internal sealed class CitextLikeStrategy() : PaginateLikeStrategyBase(ILikeMetho
             ((v, p) => EF.Functions.ILike(v, p, PaginateLikeDefaults.EscapeCharacter))
         ).Body).Method;
 
-    // Which operator best represents this strategy in generated docs; null = use the field's first operator.
+    // Which operator best represents this strategy in generated docs; null = no preference.
     public override PaginateFilterOperator? PreferredExampleOperator => PaginateFilterOperator.ILike;
 
 }
