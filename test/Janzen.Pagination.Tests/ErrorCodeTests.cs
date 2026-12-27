@@ -246,9 +246,7 @@ public sealed class ErrorCodeTests {
 			.GetMethods()
 			.Where(method => method.Name != nameof(Every_code_has_a_producer) && method.GetCustomAttribute<FactAttribute>()?.GetType() == typeof(FactAttribute));
 
-		foreach (var test in tests) {
-			if (test.Invoke(this, null) is Task running) await running;
-		}
+		foreach (var test in tests) await (test.Invoke(this, null) as Task ?? Task.CompletedTask);
 
 		var orphaned = Enum.GetValues<PaginateQueryError>().Except(_provoked).Where(code => code != PaginateQueryError.Unspecified).ToArray();
 
