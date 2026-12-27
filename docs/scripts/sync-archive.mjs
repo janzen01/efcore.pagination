@@ -19,7 +19,7 @@
 // keeps a `docs:build` in one terminal from yanking the archive out from under a `docs:dev` in another.
 
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -267,61 +267,47 @@ const fail = (lines) => {
 	process.exit(1)
 }
 
-// NTFS and APFS keep a directory's existing name through `mkdirSync({ recursive: true })`, so after a case-only
-// rename in docs/src the listing still returns the old spelling while this run wrote under the new one. Compared
-// exactly, prune then deleted the very file this run had just written -- the page vanished from the archive
-// and the build died on the sidebar link to it. So both sides are compared by the name the filesystem stores,
-// which needs the path to exist, instead of guessing from the platform whether case matters.
-//
-// Known ceiling: the surviving file or directory keeps the old spelling. `vitepress build` compares the case of a
-// link exactly, so the local build then fails with dead links to the new spelling, on every run, until
-// `rm -rf docs/archive`. CI builds the archive from git, where the spelling is right; the full fix is renaming
-// in place, which is more than the defect is worth.
-const sameFile = (path) => realpathSync.native(path)
+const prune = (dir, files) => {
+	if (!existsSync(dir)) return
+	for (const entry of readdirSync(dir, { withFileTypes: true })) {
+		const path = join(dir, entry.name)
+		if (!entry.isDirectory()) {
+			if (!files.has(path)) rmSync(path)
+			continue
+		}
+		prune(path, files)
+		if (readdirSync(path).length === 0) rmSync(path, { recursive: true })
+	}
+}
 
 /**
- * The archive writer: idempotent writes plus a prune of whatever the run did not produce. Together they are
- * what lets the dev server re-run this on every save -- an unchanged page costs nothing, and a page renamed or
- * deleted in docs/src cannot linger in an archived copy and keep being published at its frozen URL.
+ * Makes `dir` hold exactly `files`, a map of path to contents, and returns the paths it wrote. A file is written only
+ * when its bytes changed, and whatever is not in the map goes. That is what lets the dev server re-run this on every
+ * save: an unchanged page costs nothing, and a page renamed or deleted in docs/src cannot linger in an archived copy
+ * and keep being published at its frozen URL.
+ *
+ * The prune comes first. NTFS and APFS keep the old spelling of a name that is written again in another case, so a
+ * page written before the old one is gone would stay under a name no link uses, and the build reports dead links.
  */
-export const archiveWriter = () => {
-	const written = new Set()
+export const writeArchive = (dir, files) => {
+	prune(dir, files)
 
-	const write = (target, contents) => {
-		const changed = !existsSync(target) || !readFileSync(target).equals(contents)
+	const written = []
 
-		if (changed) {
-			mkdirSync(dirname(target), { recursive: true })
-			writeFileSync(target, contents)
-		}
-
-		// Only now, because `sameFile` reads the name off disk -- and for an unchanged file too, or prune takes it.
-		written.add(sameFile(target))
-
-		return changed
+	for (const [path, contents] of files) {
+		if (existsSync(path) && readFileSync(path).equals(contents)) continue
+		mkdirSync(dirname(path), { recursive: true })
+		writeFileSync(path, contents)
+		written.push(path)
 	}
 
-	const prune = (dir) => {
-		if (!existsSync(dir)) return
-		for (const entry of readdirSync(dir, { withFileTypes: true })) {
-			const path = join(dir, entry.name)
-			if (!entry.isDirectory()) {
-				// A link that leads nowhere has no name to resolve, and nothing wrote it.
-				if (!existsSync(path) || !written.has(sameFile(path))) rmSync(path)
-				continue
-			}
-			prune(path)
-			if (readdirSync(path).length === 0) rmSync(path, { recursive: true })
-		}
-	}
-
-	return { write, prune, written }
+	return written
 }
 
 const main = () => {
 
 	const excluded = configuredSrcExclude()
-	const { write, prune, written } = archiveWriter()
+	const files = new Map()
 
 	const found = []
 	const sources = []
@@ -360,7 +346,7 @@ const main = () => {
 			const target = join(archive, segment, path)
 
 			if (!path.endsWith('.md')) {
-				write(target, contents)
+				files.set(target, contents)
 				continue
 			}
 
@@ -375,14 +361,14 @@ const main = () => {
 			report(siteAbsolute(text), 'absolute site URL')
 			report(leaked(rewritten, segment), 'still unversioned')
 
-			write(target, Buffer.from(rewritten, 'utf8'))
+			files.set(target, Buffer.from(rewritten, 'utf8'))
 
 		}
 
 	}
 
-	// Pruning the whole archive rather than each segment is what drops a segment that has left the manifest.
-	prune(archive)
+	// The whole archive rather than each segment, which is what drops a segment that has left the manifest.
+	writeArchive(archive, files)
 
 	if (found.length > 0) {
 		fail([
@@ -397,7 +383,7 @@ const main = () => {
 	}
 
 	const built = sources.join(', ')
-	const pages = [...written].filter((file) => file.endsWith('.md')).length
+	const pages = [...files.keys()].filter((file) => file.endsWith('.md')).length
 
 	console.log(`Archived ${pages} pages across ${versions.length} versions (${built}).`)
 

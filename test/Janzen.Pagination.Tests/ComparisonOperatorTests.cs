@@ -77,6 +77,15 @@ public sealed class ComparisonOperatorTests(SqliteFixture fixture) : IClassFixtu
 		Assertions.HasIdsInAnyOrder(page, 1, 3, 4, 6, 7, 8);
 	}
 
+	[Fact]
+	public async Task A_negated_range_matches_the_rows_with_no_value() {
+		// Products 2 and 5 have no description; 1, 4, and 8 are the ones inside the range.
+		var request = Query.Filter("description", "$not:$btw:a,m");
+
+		Assertions.HasIds(await Page(request), 2, 3, 5, 6, 7);
+		Assertions.HasIds(await TestData.Products().AsQueryable().PageAsync<ProductDto>(request, Config), 2, 3, 5, 6, 7);
+	}
+
 	[Theory]
 	[InlineData("maybeStatus", "$gte:Draft", new[] { 1, 2, 3, 4, 6, 7, 8 })]
 	[InlineData("maybeExternalId", "$gt:00000000-0000-0000-0000-000000000003", new[] { 4, 6, 7, 8 })]

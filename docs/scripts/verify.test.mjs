@@ -77,9 +77,9 @@ test('an empty build names every frozen page, and empty pages every frozen headi
 	fails(emptyBuild, 'missing from the build')
 	fails(emptyPages, 'name a heading the build did not emit')
 
-	// The lists as they are today. They only ever grow, so fewer means an entry was removed.
-	assert.ok(pages.length >= 50, `${pages.length} frozen pages`)
-	assert.ok(headings.length >= 25, `${headings.length} frozen headings`)
+	// The lists of this release line, as they are today. An entry is only ever added, and the count goes up with it.
+	assert.equal(pages.length, 50)
+	assert.equal(headings.length, 25)
 })
 
 test('a build with every frozen page and heading passes', () => {
@@ -156,19 +156,21 @@ test('a link to a heading that exists passes', () => {
 
 test('a missing heading and a missing page are reported by one run', () => {
 	fails(
-		anchors({ ...site, 'docs/src/a/index.md': '[b](../b/#gone)\n[c](/c/#shared)' }),
-		'-> ../b/#gone   (page exists, heading does not)', '-> /c/#shared   (no such page in the build)'
+		anchors({ ...site, 'docs/src/a/index.md': '[b](../b/#gone)\n[c](/c/#shared)\n[here](#gone)' }),
+		'-> ../b/#gone   (page exists, heading does not)', '-> /c/#shared   (no such page in the build)',
+		'-> #gone   (page exists, heading does not)'
 	)
 })
 
 test('a link to a redirect stub fails, with nothing else wrong', () => {
 	const result = anchors({
 		...site,
-		'docs/src/a/index.md': '[old](../old/)',
+		'docs/src/a/index.md': '[old](../old/)\n[old](../old)\n[old](../old/#shared)',
+		'docs/.dist/old/index.html': '<h1 id="shared"></h1>',
 		'docs/src/old/index.md': '---\nhead:\n  - - meta\n    - http-equiv: refresh\n      content: 0; url=/efcore.pagination/b/\n---\n'
 	})
 
-	fails(result, 'point at a redirect stub', '-> ../old/   (/old/)')
+	fails(result, 'point at a redirect stub', '-> ../old/   (/old/)', '-> ../old   (/old/)', '-> ../old/#shared   (/old/)')
 	assert.ok(!result.output.includes('were not emitted'), result.output)
 })
 

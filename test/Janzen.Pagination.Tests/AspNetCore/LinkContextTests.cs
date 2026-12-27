@@ -64,6 +64,21 @@ public sealed class LinkContextTests {
 	}
 
 	[Fact]
+	public async Task Every_entry_point_hands_on_the_callers_token() {
+
+		var source = TestData.Products().AsQueryable();
+		var httpRequest = Request("", "/products", "?limit=3");
+		var request = new PaginateQuery { Limit = 3 };
+		var canceled = new CancellationToken(canceled: true);
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => source.PaginateAsync<Product, ProductDto>(request, TestData.Config, httpRequest, canceled));
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => source.PaginateSelectAsync(request, TestData.Config, p => p.Name, httpRequest, canceled));
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => source.PaginateSelectMapAsync(request, TestData.Config, p => p.Name, name => name.Length, httpRequest, canceled));
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => source.PaginateMapAsync(request, TestData.Config, p => p.Name, httpRequest, canceled));
+
+	}
+
+	[Fact]
 	public async Task An_app_without_a_path_base_is_unaffected() {
 		Assert.StartsWith("/products?", (await PageAsync(Request("", "/products", "?limit=3"), 1)).Links!.First);
 	}

@@ -29,17 +29,24 @@ public sealed class CancellationTests(SqliteFixture fixture) : IClassFixture<Sql
 	}
 
 	[Fact]
-	public async Task The_count_and_the_page_statement_both_receive_the_callers_token() {
+	public async Task Every_statement_receives_the_callers_token() {
 
 		using var cts = new CancellationTokenSource();
 		var recorder = new TokenRecorder();
 		await using var context = fixture.CreateInterceptedContext(recorder);
+		var products = SqliteFixture.Products(context);
+		var unlimited = PaginateConfig<Product>.Create(b => b.WithLimits(3, 50).WithTieBreaker(p => p.Id).AllowUnlimited(8));
 
-		await SqliteFixture.Products(context).PaginateAsync<Product, ProductDto>(new PaginateQuery(), TestData.Config, null, cts.Token);
+		await products.PaginateAsync<Product, ProductDto>(new PaginateQuery(), TestData.Config, null, cts.Token);
+		await products.PaginateSelectAsync(new PaginateQuery(), TestData.Config, p => p.Name, null, cts.Token);
+		await products.PaginateSelectMapAsync(new PaginateQuery(), TestData.Config, p => p.Name, name => name.Length, null, cts.Token);
+		await products.PaginateMapAsync(new PaginateQuery(), TestData.Config, p => p.Name, null, cts.Token);
+		await products.PaginateAsync<Product, ProductDto>(new PaginateQuery { Limit = PaginateQuery.UnlimitedLimit }, unlimited, null, cts.Token);
 
 		// The tokens are compared, not the outcome of a canceled read: the engine checks the token again after the
 		// count and after the rows, so a canceled read ends in the same exception whether or not it was passed on.
-		Assert.Equal([cts.Token, cts.Token], recorder.Tokens);
+		// Nine statements: a count and a page for each entry point, and limit=-1, which needs no count.
+		Assert.Equal(Enumerable.Repeat(cts.Token, 9), recorder.Tokens);
 
 	}
 

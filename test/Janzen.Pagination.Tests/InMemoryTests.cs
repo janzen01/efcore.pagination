@@ -78,6 +78,7 @@ public sealed class InMemoryTests {
 		products[0].Reviews = null!;
 
 		Assertions.HasIds(await products.AsQueryable().PageAsync<ProductDto>(Query.Filter("reviewer", "$eq:ann")), 2);
+		Assertions.HasIds(await products.AsQueryable().PageAsync<ProductDto>(Query.Filter("reviewer", "$not:$eq:zoe")), 2);
 	}
 
 	[Fact]

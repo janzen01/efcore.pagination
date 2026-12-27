@@ -48,9 +48,7 @@ public sealed class LimitsAndGuardsTests(SqliteFixture fixture) : IClassFixture<
 	public async Task An_offset_past_the_int_range_is_rejected() {
 
 		// In int arithmetic (int.MaxValue - 1) * 50 wraps to -100, which is under every ceiling.
-		string message = await Assertions.RejectsAsync(() =>
-			Products().PageAsync<ProductDto>(new PaginateQuery { Page = int.MaxValue, Limit = 50 }, Config(b => b.WithMaxOffset(100)))
-		);
+		string message = await Assertions.RejectsAsync(() => Products().PageAsync<ProductDto>(new PaginateQuery { Page = int.MaxValue, Limit = 50 }, Config(b => b.WithMaxOffset(100))));
 
 		Assert.Equal("Query parameter 'page' exceeds the allowed offset for this resource: at most 100 rows may be skipped.", message);
 
