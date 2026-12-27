@@ -204,6 +204,39 @@ leg it comes from the problem-details writer, so it is there only if the app cal
 Registering MVC does not put it on a Minimal API response — an app with controllers but no
 `AddProblemDetails()` sends `traceId` from its controller `400`s and not from its Minimal API ones.
 
+### In the server log
+
+The response says what was wrong with the request, but usually not why a parser refused it. Both filters therefore
+write each rejection to the log, under the category `Janzen.Pagination.AspNetCore` (up to `10.1.3` nothing was logged):
+
+| Level | When | What it holds |
+|-------|------|---------------|
+| `Warning` | the `code` is `ValueTypeNotSupported`: a field is declared filterable, but no registered or built-in parser accepts the type the operator needs | the message, which names the configured field |
+| `Debug` | every other rejection | the `code` and the exception, with its inner exception where there is one |
+
+The warning is a mistake in the server's configuration, not in the request: no value sent with that operator can
+work until a [parser is registered](/integrations/custom-types/) or the operator is removed from the field. The
+debug entries are off in an application that logs from `Information` up; turn them on in `appsettings.json`:
+
+```json
+{
+  "Logging": {
+    "LogLevel": {
+      "Janzen.Pagination.AspNetCore": "Debug"
+    }
+  }
+}
+```
+
+Nothing else in the library logs, so an application that catches `PaginateQueryException` itself gets no entry.
+
+::: warning A debug entry holds text the caller wrote
+The exception's message can quote the request, and so can the inner exception. The inner one comes from the parser,
+so it can hold the value exactly as it was sent: full length, line breaks included, even where the message above it
+was [shortened and cleaned](/reference/errors/). A sink that writes plain lines of text has to escape or encode it,
+or a caller can forge a log line. ASP.NET Core's JSON console formatter encodes it; the simple one does not.
+:::
+
 ---
 
 ## Links

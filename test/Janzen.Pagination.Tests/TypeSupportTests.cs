@@ -1,3 +1,5 @@
+using Janzen.Pagination.EntityFrameworkCore.Engine;
+
 using System.Globalization;
 using System.Linq.Expressions;
 
@@ -17,6 +19,9 @@ public sealed class TypeSupportTests {
 
 	/// <summary>Filtered through a parser that answers <see langword="null" />, which the contract never allows.</summary>
 	public readonly record struct Lot(int Number);
+
+	/// <summary>Registered with a database form of its own, then through the public overload.</summary>
+	public readonly record struct Serial(string Text);
 
 	public sealed class Part {
 
@@ -125,6 +130,32 @@ public sealed class TypeSupportTests {
 		var exception = await Assert.ThrowsAsync<PaginateQueryException>(() => PageAsync<PartDto>(Filter("lot", "$eq:2")));
 
 		Assert.Equal("Value '2' is not valid for 'lot'.", exception.Message);
+
+	}
+
+	/// <summary>
+	///     An add-on package may give a database its own form of a value. An application's own parser still replaces
+	///     the whole registration, so what it answers is used as it is on both legs, a null included.
+	/// </summary>
+	[Fact]
+	public void A_public_registration_replaces_the_parser_of_both_legs() {
+
+		PaginateTypeSupport.RegisterValueParser(typeof(Serial), value => new Serial(value), value => new Serial("db " + value));
+
+		Assert.Equal(new Serial("a"), Read(false));
+		Assert.Equal(new Serial("db a"), Read(true));
+
+		PaginateTypeSupport.RegisterValueParser(typeof(Serial), value => new Serial("own " + value));
+
+		Assert.Equal(new Serial("own a"), Read(false));
+		Assert.Equal(new Serial("own a"), Read(true));
+
+		PaginateTypeSupport.RegisterValueParser(typeof(Serial), _ => null);
+
+		Assert.Null(Read(false));
+		Assert.Null(Read(true));
+
+		static object? Read(bool database) { return PaginateValueConverter.Convert("a", typeof(Serial?), "serial", database); }
 
 	}
 

@@ -5,6 +5,8 @@ dotnet add package Janzen.Pagination.PostgreSql
 ```
 
 The package does exactly one thing: it swaps the strategy that decides how a pattern match reaches SQL.
+[`DateTime` in a `timestamp` column](#datetime-in-a-timestamp-column) is about the database rather than the package,
+and applies with or without it.
 
 ## `LIKE` vs `ILIKE`
 
@@ -92,7 +94,8 @@ into a full scan. `[` is in the list for SQL Server's sake, where it opens a cha
 treats `\[` as the literal character, so escaping it costs nothing here.
 
 Registering the strategy also nudges the OpenAPI examples: with PostgreSQL active, a filterable string field
-that allows `ILike` gets `$ilike:…` as its example instead of the field's first configured operator.
+that allows `ILike` gets `$ilike:…` as its example instead of
+[the one it would get otherwise](/integrations/aspnetcore/openapi/).
 
 > `$ilike` without `.UsePostgreSql()` is a plain `LIKE`. The token name describes intent; the guarantee comes
 > from the strategy. On SQL Server the common collations are already case-insensitive, so `LIKE` behaves the
@@ -115,7 +118,7 @@ internal sealed class CitextLikeStrategy() : PaginateLikeStrategyBase(ILikeMetho
             ((v, p) => EF.Functions.ILike(v, p, PaginateLikeDefaults.EscapeCharacter))
         ).Body).Method;
 
-    // Which operator best represents this strategy in generated docs; null = use the field's first operator.
+    // Which operator best represents this strategy in generated docs; null = no preference.
     public override PaginateFilterOperator? PreferredExampleOperator => PaginateFilterOperator.ILike;
 
 }
@@ -196,6 +199,44 @@ Note the asymmetry before reaching for both at once: `ILIKE` does **not** suppor
 on any major, so the collation route and `.UsePostgreSql()` are alternatives rather than a combination. That
 is measured rather than inferred: 15.19, 16.15, 17.11, and 18.6 all refuse it with SQLSTATE `0A000`, including
 the majors where `LIKE` accepts the same column.
+
+## `DateTime` in a `timestamp` column
+
+A `DateTime` filter value is [always UTC](/reference/query-string/#value-formats). That fits
+`timestamp with time zone`, the column type Npgsql gives a `DateTime` by default. For a property mapped to
+`timestamp without time zone`, Npgsql refuses a UTC value with an exception, so every filter that carries a value ends
+in a `500`.
+
+The remedy is a value converter on that property, which drops the UTC mark on the way in and puts it back on the way
+out:
+
+```csharp
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+
+var utcTimestamp = new ValueConverter<DateTime, DateTime>(
+    v => DateTime.SpecifyKind(v, DateTimeKind.Unspecified),
+    v => DateTime.SpecifyKind(v, DateTimeKind.Utc)
+);
+
+modelBuilder.Entity<Reading>().Property(r => r.RecordedAt)
+    .HasColumnType("timestamp without time zone")
+    .HasConversion(utcTimestamp);
+
+// The same converter serves a nullable property.
+modelBuilder.Entity<Reading>().Property(r => r.ArchivedAt)
+    .HasColumnType("timestamp without time zone")
+    .HasConversion(utcTimestamp);
+```
+
+::: warning The column has to hold UTC
+The converter only changes the mark, never the time. A column holding local times is compared as if it held UTC, so a
+filter finds the wrong rows, and it is read back marked as UTC. It does not repair such data. Saving works the same
+way: a `DateTime` of kind `Local` is written as it stands, so assign UTC values.
+:::
+
+Put it only on the properties that need it. The same converter on every `DateTime` of the model, or a parser
+registered for `DateTime` through [`PaginateTypeSupport`](../custom-types/) that returns unmarked values, breaks the
+`timestamp with time zone` columns, for which Npgsql refuses an unmarked value.
 
 ## Testing it
 

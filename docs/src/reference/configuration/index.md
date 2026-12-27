@@ -64,8 +64,9 @@ lazily on the first request.
 .WithLimits(defaultLimit: 25, maxLimit: 100)
 ```
 
-**The one required call.** `defaultLimit` is the page size when the request sends no `limit`; `maxLimit` is
-the largest a caller may ask for. There is no implicit default, because the right page size is a property of
+**Required, like [`WithTieBreaker`](#withtiebreaker)**, unless [shared defaults](#shared-defaults) supply both
+values. `defaultLimit` is the page size when the request sends no `limit`; `maxLimit` is the largest a caller
+may ask for. There is no implicit default, because the right page size is a property of
 the resource — how wide the row is, how expensive the projection — not of the library.
 
 An over-limit request is **rejected, never clamped**: `?limit=5000` against `maxLimit: 100` returns
@@ -99,10 +100,17 @@ defaults below:
 .WithGuards(maxFilterValues: 500)     // large $in lists on this resource, everything else default
 ```
 
-::: warning `MaxFilterValues` is also an expression-tree depth
-`$contains` on a collection field folds one predicate per value into a left-leaning `AND` chain, so the
-guard's value **is** the depth of the tree the provider is handed. The default of 100 is far below every
-ceiling below; raising it a long way is not. Measured, one value count per process:
+::: warning `$contains` on a collection is one condition per value
+Every value listed for `$contains` on a collection field is an `AND`-ed condition of its own. SQLite accepts 1 000
+levels in one statement and counts one for each of them, added up over the criteria that are `AND`-ed; criteria joined
+with `$or:` do not add up. Past that the request is a `500`:
+`SQLite Error 1: 'Expression tree is too large (maximum depth 1000)'`. The default limit of 100 values
+[in the whole request](#withcontainslimit) stays far below it. Where SQLite serves such a field, keep a raised
+`maxFilterValues` below 1 000 too, with some room for the other conditions of the statement.
+
+Up to `10.1.3` the same list was also that deep in the expression tree, because the conditions were folded into a
+left-leaning `AND` chain, and a long one could overflow the stack. Measured on those versions, one value count per
+process:
 
 | `maxFilterValues` | SQLite | LINQ-to-Objects |
 |---:|---|---|
@@ -111,15 +119,14 @@ ceiling below; raising it a long way is not. Measured, one value count per proce
 | 10 000 | — | **`StackOverflowException` while compiling the expression, which kills the process** |
 
 The second one cannot be caught: .NET terminates on a stack overflow by design, so no handler, middleware or
-`try` block sees it. If you raise this guard past a few hundred, keep the value well inside your provider's
-limit and test the in-memory leg at the same number.
+`try` block sees it. On those versions, keep this guard within a few hundred.
 :::
 
 What each one actually counts is where the surprises live:
 
 | Guard | Default | Counted over | Exceeded → |
 |-------|--------:|--------------|------------|
-| `MaxFilterValues` | 100 | **one comma-separated list, per criterion.** `$in`, `$btw` and `$contains`-on-a-collection are the operators that take lists. Two criteria of 80 values each pass. | `400 Filter 'x' accepts at most N values.` |
+| `MaxFilterValues` | 100 | **one comma-separated list, per criterion.** `$in`, `$btw` and `$contains`-on-a-collection are the operators that take lists. Two `$in` criteria of 80 values each pass. `$contains` on a collection is also added up [over the whole request](#withcontainslimit). | `400 Filter 'x' accepts at most N values.` |
 | `MaxFilterConditions` | 20 | **every `filter.*` value across every field**, added together — 20 in total, not 20 per field. | `400 Too many filter conditions; at most N are allowed.` |
 | `MaxSortFields` | 5 | **only `sortBy` values sent by the request.** `DefaultSortBy` entries and the tie-breaker are appended afterward and are never measured against it. | `400 Too many sort fields; at most N are allowed.` |
 | `MaxSearchLength` | 256 | characters of `search`, **and** of a `$ilike` / `$sw` / `$contains` pattern on a string field — the two emit the same `LIKE`. Checked before the query is built. | `400 Search term must not exceed N characters.` / `400 Filter 'x' pattern must not exceed N characters.` |
@@ -133,6 +140,28 @@ What each one actually counts is where the surprises live:
 
 ---
 
+
+### `WithContainsLimit` <Badge type="tip" text="10.1.4" />
+
+```csharp
+.WithContainsLimit(PaginateContainsLimit.PerCriterion)
+```
+
+Says how the values of `$contains` on a **collection** field are counted against `maxFilterValues`. Each of them is a
+condition of its own in the query, so a list split over several criteria costs the database as much as one long list.
+
+| Value | What is counted | Exceeded → |
+|-------|-----------------|------------|
+| `PerRequest` (default) | the values of every such criterion on every collection field of the request, added up | `400 Too many '$contains' values; at most N are allowed in one request.` |
+| `PerCriterion` | each criterion alone, the way `$in` is; up to `10.1.3` this was the only way | `400 Filter 'x' accepts at most N values.` |
+| `None` | nothing, so the size of the request is the only bound | — |
+
+When 100 values are too few, raise `maxFilterValues` before changing this. `None` leaves the number of conditions to
+the caller, and the database then refuses or struggles with a statement that has too many of them; see the warning
+above. `$in`, `$btw`, and `$contains` on a string field are not affected by any of the three.
+
+It can be shared as `PaginateConfigDefaults.ContainsLimit`, and a configuration can set any of the three over a shared
+one.
 
 ### `WithMinSearchLength` <Badge type="tip" text="10.1.0" />
 
@@ -450,6 +479,8 @@ Filters the entity by a value on **any element** of a child collection, translat
 
 The first lambda selects the collection, the second selects the value on one element. The operator applies to
 that value inside the `Any`, so `$in:a,b` means *has an element matching a **or** b*.
+[`$not`](../query-string/#not-—-negation) applies there too: `$not:$eq:a` means *has an element other than a*, not
+*has no a*.
 
 Two criteria on the same `FilterableMany` field become **two independent `EXISTS` clauses**, so different
 elements may satisfy each — `?filter.tag=$eq:dotnet&filter.tag=$eq:efcore` matches an article carrying both
@@ -483,6 +514,10 @@ OpenAPI parameter list reads best in.
 A row whose intermediate is `null` is treated the way the database treats it: the join yields no value, so a
 comparison does not match, a search skips the row, a sort orders it as null, and `$null` **does** match. That
 holds on a plain `IQueryable` too — see [Testing without a database](/recipes/testing/).
+
+In memory it covers a plain chain of properties only. A selector that does more on the way, such as the cast in
+`p => (int?)p.Category!.Id`, throws a `NullReferenceException` there for a row without a category, while a
+database answers normally.
 
 One thing that shape cannot express: `$null` on a **value-typed** nested member. `p => p.Category!.Id` is an
 `int`, and both legs answer "no row is null" from that declared type — the shorthand does not even grant the
@@ -625,7 +660,7 @@ meta.DefaultSortBy;       // IReadOnlyList<PaginateSort>                 — Fie
 meta.SortableFields;      // IReadOnlyList<PaginateFieldMetadata>        — Name, Type, Badge?
 meta.SearchableFields;    // IReadOnlyList<PaginateFieldMetadata>
 meta.FilterableFields;    // IReadOnlyList<PaginateFilterFieldMetadata>  — + allowed Operators
-meta.MaxFilterValues; meta.MaxFilterConditions; meta.MaxSortFields; meta.MaxSearchLength;
+meta.MaxFilterValues; meta.ContainsLimit; meta.MaxFilterConditions; meta.MaxSortFields; meta.MaxSearchLength;
 meta.IgnoreSearchByInQueryParam;
 ```
 

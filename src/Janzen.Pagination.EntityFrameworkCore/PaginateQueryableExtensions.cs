@@ -49,6 +49,7 @@ public static class PaginateQueryableExtensions {
 
 		Expression? aggregate = null;
 		int conditionCount = 0;
+		int containsValueCount = 0;
 
 		// Field lookup is case-insensitive, but a hand-built Filters map need not be -- the type's own default
 		// is an ordinal dictionary -- so two keys can resolve to one configured field. Their criteria are then
@@ -84,7 +85,19 @@ public static class PaginateQueryableExtensions {
 					throw new PaginateQueryException($"Filter '{fieldName}' must not begin with '{PaginateFilterParser.GetConnectorToken(leading)}'; a connector joins a criterion to the one before it.") { Code = PaginateQueryError.FilterConnectorMisplaced };
 				}
 
-				var criterionExpression = field.BuildExpression(entity, criterion, context, config.MaxFilterValues);
+				bool isCollectionContains = criterion.Operator == PaginateFilterOperator.Contains && field.Type != typeof(string);
+				int maxFilterValues = isCollectionContains && config.ContainsLimit == PaginateContainsLimit.None ? int.MaxValue : config.MaxFilterValues;
+
+				var criterionExpression = field.BuildExpression(entity, criterion, context, maxFilterValues);
+
+				// Each value is a condition of its own there, so a list split over criteria or fields costs as much as one
+				// long list. Checked after the build, which has already bounded this one list and names its field.
+				if (isCollectionContains && config.ContainsLimit == PaginateContainsLimit.PerRequest) {
+					containsValueCount += criterion.Value.Split(',', StringSplitOptions.RemoveEmptyEntries).Length;
+					if (containsValueCount > config.MaxFilterValues) {
+						throw new PaginateQueryException($"Too many '$contains' values; at most {config.MaxFilterValues} are allowed in one request.") { Code = PaginateQueryError.TooManyFilterValues };
+					}
+				}
 
 				fieldExpression = fieldExpression is null
 					? criterionExpression
@@ -307,6 +320,15 @@ public static class PaginateQueryableExtensions {
 
 	}
 
+	// Only a relational provider annotates its model with "Relational:" names, and the model is reached through the
+	// query root. A query without an entity root (SqlQuery) exists on relational providers only.
+	internal static bool IsNonRelational(Expression expression) {
+		while (expression is MethodCallExpression { Arguments: [var source, ..] }) expression = source;
+
+		return expression is EntityQueryRootExpression root
+			&& !root.EntityType.Model.GetRuntimeAnnotations().Any(annotation => annotation.Name.StartsWith("Relational:", StringComparison.Ordinal));
+	}
+
 	[RequiresUnreferencedCode(AotIncompatibleMessage)]
 	[RequiresDynamicCode(AotIncompatibleMessage)]
 	private static IQueryable<TEntity> ApplySorts<TEntity>(IQueryable<TEntity> query, IReadOnlyList<(LambdaExpression Selector, bool Descending)> sorts) {
@@ -385,7 +407,7 @@ public static class PaginateQueryableExtensions {
 		bool useDatabaseFunctions = UseDatabaseFunctions(source.Provider);
 		// Resolved per query, so a configuration naming its own strategy is unaffected by whatever the last
 		// AddPagination callback wrote to the process-wide static -- which is how one process serves two providers.
-		var context = new PaginateExpressionContext(useDatabaseFunctions, IsInMemory(source.Provider), config.LikeStrategy ?? PaginateLikeDefaults.Strategy, config.MinSearchLength, config.MaxSearchLength);
+		var context = new PaginateExpressionContext(useDatabaseFunctions, IsInMemory(source.Provider), config.LikeStrategy ?? PaginateLikeDefaults.Strategy, config.MinSearchLength, config.MaxSearchLength, IsNonRelational(source.Expression));
 
 		var query = ApplyFilters(source, request, config, context);
 		query = ApplySearch(query, request, config, context, out var searchBy);

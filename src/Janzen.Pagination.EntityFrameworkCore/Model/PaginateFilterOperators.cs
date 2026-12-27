@@ -62,8 +62,8 @@ public static class PaginateFilterOperators {
 	public static PaginateFilterOperator[] For<TValue>() { return Derive(typeof(TValue), nameof(TValue)); }
 
 	/// <summary>
-	///     The operator set for <paramref name="type" />, the reflection-typed counterpart of <see cref="For{TValue}" />
-	///     and what the parameterless builder overloads call. Throws <see cref="ArgumentException" /> for a type the
+	///     The operator set for <paramref name="type" />, the reflection-typed counterpart of <see cref="For{TValue}" />,
+	///     for a configuration assembled dynamically. Throws <see cref="ArgumentException" /> for a type the
 	///     engine cannot filter on.
 	/// </summary>
 	/// <param name="type">The filtered value's type, exactly as the field's selector returns it.</param>

@@ -6,10 +6,10 @@ namespace Janzen.Pagination.Tests;
 
 /// <summary>
 ///     How a filter criterion turns into a comparison: what an empty value means, which ordering the in-memory leg
-///     applies to a string range, and what happens when the parsed value has no equality operator. Each of these
-///     used to answer something other than a clean 400 — the null subset, the host culture's answer, or a 500.
+///     applies to a string range, and how a value is compared when its type has no equality operator. Each of these
+///     used to answer something else — the null subset, the host culture's answer, or a refusal.
 /// </summary>
-public sealed class FilterComparisonSemanticsTests(SqliteFixture fixture) : IClassFixture<SqliteFixture> {
+public sealed class FilterComparisonSemanticsTests(SqliteFixture fixture, ValueShapeFixture shapes) : IClassFixture<SqliteFixture>, IClassFixture<ValueShapeFixture> {
 
 	/// <summary>Only <c>Eq</c> on a nullable FK, so "an empty value reached $null without being granted it" is visible.</summary>
 	private readonly static PaginateConfig<Product> EmptyValueConfig = PaginateConfig<Product>.Create(b => b
@@ -124,47 +124,33 @@ public sealed class FilterComparisonSemanticsTests(SqliteFixture fixture) : ICla
 
 	#endregion
 
-	#region PAR-16 — $eq on a value type with no equality operator
+	#region PAR-16 — $eq on a value type with no equality operator compares the value
 
-	/// <summary>A plain struct: no <c>op_Equality</c>, unlike the <c>record struct</c> the compiler writes one for.</summary>
-	public struct Weight {
-
-		public decimal Kilograms { get; set; }
-
-	}
-
-	public sealed class Crate {
-
-		public int Id { get; set; }
-
-		public Weight Weight { get; set; }
-
-	}
-
-	public sealed record CrateDto(int Id);
-
-	private readonly static PaginateConfig<Crate> CrateConfig = PaginateConfig<Crate>.Create(b => b
+	private readonly static PaginateConfig<ValueShape> GradeConfig = PaginateConfig<ValueShape>.Create(b => b
 		.WithLimits(50, 50)
-		.WithTieBreaker(c => c.Id)
-		.Filterable("weight", c => c.Weight, PaginateFilterOperator.Eq)
+		.WithTieBreaker(s => s.Id)
+		.Filterable("grade", s => s.Grade, PaginateFilterOperator.Eq)
+		.Filterable("maybeGrade", s => s.MaybeGrade, PaginateFilterOperator.Eq)
 	);
 
-	[Fact]
-	public async Task Equality_on_a_type_without_an_equality_operator_is_rejected_rather_than_failing_the_request() {
+	public static MatrixTheoryData<ShapeLeg, (string Field, string Criterion, int[] Ids)> GradeCases => ValueShapeFixture.OnEveryLeg(
+		("grade", "$eq:10", [1, 3]),
+		("grade", "$not:$eq:10", [2, 4]),
+		("maybeGrade", "$eq:20", [2, 3]),
+		// Row 4 has no grade, and a negated criterion matches a NULL on every other type too.
+		("maybeGrade", "$not:$eq:20", [1, 4]),
+		// A parser that answers null asks for the rows with no value, again as on every other type.
+		("maybeGrade", "$eq:none", [4]),
+		("maybeGrade", "$not:$eq:none", [1, 2, 3])
+	);
 
-		PaginateTypeSupport.RegisterValueParser(typeof(Weight), value => new Weight { Kilograms = decimal.Parse(value, CultureInfo.InvariantCulture) });
+	[Theory]
+	[MemberData(nameof(GradeCases))]
+	public async Task Equality_on_a_type_without_an_equality_operator_compares_the_value(ShapeLeg leg, (string Field, string Criterion, int[] Ids) expected) {
 
-		IQueryable<Crate> crates = new List<Crate> { new() { Id = 1, Weight = new Weight { Kilograms = 10 } } }.AsQueryable();
+		PaginateTypeSupport.RegisterValueParser(typeof(Grade), value => value == "none" ? null : new Grade { Points = int.Parse(value, CultureInfo.InvariantCulture) });
 
-		Assert.Equal(
-			"Filter 'weight' does not support operator '$eq' for type 'Weight'.",
-			await Assertions.RejectsAsync(() => crates.PaginateAsync<Crate, CrateDto>(
-				Query.Filter("weight", "$eq:10"),
-				CrateConfig,
-				null,
-				TestContext.Current.CancellationToken
-			))
-		);
+		Assert.Equal(expected.Ids, await shapes.IdsAsync(leg, GradeConfig, Query.Filter(expected.Field, expected.Criterion)));
 
 	}
 

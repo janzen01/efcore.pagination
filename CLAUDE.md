@@ -430,7 +430,7 @@ independent of each other — consumers pick the extensions they need:
 
 ## Public API surface
 - **`PaginateConfig<T>`** — fluent, per-entity contract (`PaginateConfig<T>.Create(b => …)`): `.WithLimits(default, max)`,
-  `.WithGuards(…)`, `.WithMinSearchLength(n)`, `.WithMaxOffset(n)`, `.AllowUnlimited(maxRows)`, `.Sortable(name, expr)`, `.DefaultSortBy(…)`, `.WithTieBreaker(expr)` (unique key appended as the
+  `.WithGuards(…)`, `.WithContainsLimit(…)`, `.WithMinSearchLength(n)`, `.WithMaxOffset(n)`, `.AllowUnlimited(maxRows)`, `.Sortable(name, expr)`, `.DefaultSortBy(…)`, `.WithTieBreaker(expr)` (unique key appended as the
   final order → deterministic paging), `.Searchable(name, expr)`, `.IgnoreSearchByInQueryParam()`,
   `.Filterable(name, expr, ops…)`, `.FilterableMany(name, coll, expr, ops…)` (matches any element → `Any(...)`), plus
   `.ShowBadge(name, cssClass?)` / `.When(bool)` on the field declared immediately before. Often exposed via an
@@ -764,10 +764,14 @@ needs, in order — most of them are guarded, and the guard fires *after* the ta
    superseded one (regenerate with `dotnet pack -p:ApiCompatGenerateSuppressionFile=true` rather than
    hand-editing). Skip that follow-up and the guard keeps validating against an ever-older surface, and the
    stale suppressions hide the next accidental break behind the same target. An `-rc.N` is not a baseline.
-   **While two lines are live, a release of the older line owes the same follow-up on `master` too**: raise the
-   newer line's baseline to the older line's release. That is what enforces the forward-port — a member the
-   older line shipped and the newer line never received then fails package validation on `master`, instead of
-   vanishing silently from the next major. Land the forward-ports first, or that PR cannot go green.
+   **The baseline is always the line's own last stable release.** A new line has none until its first stable
+   release, and nothing is compared until then. The older line's releases are no substitute: they hold only the
+   older framework, so package validation against one compares no API and reports only the dropped framework
+   (`PKV006`), and with that entry suppressed it stays green.
+   **While two lines are live, check by hand after every release of the older line** that `master` lacks nothing
+   it shipped. On `master`, with the new tag in place of `v10.1.3`, this prints each line of that tag's
+   `PublicAPI.Shipped.txt` files that is in neither `Shipped` nor `Unshipped` here, so it should print nothing:
+   `for f in src/*/PublicAPI.Shipped.txt; do git show v10.1.3:$f | grep -Fxvf <(cat $f ${f%Shipped.txt}Unshipped.txt) | sed "s|^|$f: |"; done`
 5. Release notes go **on the GitHub release** — there is no changelog file, and `PackageReleaseNotes` points at
    the Releases page.
 6. Publishing authenticates by **Trusted Publishing (OIDC)**, so there is no API key anywhere. The policy lives
@@ -867,7 +871,7 @@ instant only on a provider that converts, on a server off UTC — a behavioural 
 way), and `PaginateExpressionUtils.EscapeLikePattern`'s `[` (only SQL Server reads it as a range).
 
 - **PostgreSQL**, in CI. Native `ILIKE` and its `ESCAPE` behavior need a real server, so they run in a
-  dedicated `ci.yml` job against a `postgres:18.6` service container, gated on `JANZEN_TEST_POSTGRES` and
+  dedicated `ci.yml` job against a `postgres:18.7` service container, gated on `JANZEN_TEST_POSTGRES` and
   skipped when it is unset — which is why `dotnet test` is still green locally without one. See
   [SETUP.md](SETUP.md) for running that leg yourself. The job is a `needs:` of `ci-ok` and carries no `if:`
   of its own, for the reason under *Conventions*.

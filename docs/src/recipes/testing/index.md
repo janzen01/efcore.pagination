@@ -33,8 +33,8 @@ that the wrong request is refused. It is not a test of the generated SQL: LINQ-t
 do not agree on collation or null ordering, and pretending otherwise produces a test that passes locally and
 lies about production.
 
-So **assert the set, not the order**, unless the test data pins the sort keys unambiguously. LINQ-to-Objects
-orders strings with the current culture's comparer, which is not what the database will do.
+So **assert the set, not the order**, unless the test data pins the sort keys unambiguously. In memory the
+engine orders strings with the invariant culture's comparer, which is not what the database will do.
 
 **`double.NaN` is the sharpest case of that, and the one no in-process leg can warn you about.** Sorting a
 `double` column containing one puts it in a different place on each leg, measured with the same rows through
@@ -85,7 +85,7 @@ Worth covering, because each is a real way to break an API without noticing:
 
 ## Test the config builds
 
-Three checks cannot run until the whole config is known, so they fire at the end of `Create` — see
+Some checks cannot run until the whole config is known, so they fire at the end of `Create` — see
 [Configuration API](/reference/configuration/#create-and-what-it-defers). A config that compiles can still
 throw on first use, which in a web app means the first request after a deploy.
 
@@ -145,13 +145,15 @@ machine and fails on another's, for a reason that has nothing to do with the cod
 
 ## Watch the process-wide statics
 
-Two pieces of state are global and outlive a test:
+Three pieces of state are global and outlive a test:
 
 - `PaginateLikeDefaults.Strategy` — what `UsePostgreSql()` sets. A test that swaps it changes behavior for
   every test running concurrently, so keep those in a non-parallel collection and restore the previous value
   afterward. `PaginateLikeDefaults.Portable` names the library's own default, so a fixture that never
   snapshotted the old value can still put it back. A single resource can opt out instead of the whole
   process — see [`WithLikeStrategy`](/reference/configuration/#withlikestrategy).
+- `PaginateConfigDefaults.Shared` — the limits and guards that a configuration falls back to. It is read while
+  a configuration is built, so a test that assigns it changes every one built until the previous value is back.
 - `PaginateTypeSupport` registrations **cannot be undone**, and the three methods do not behave alike on a
   repeat call: a value parser or simple type registered twice for the same type **replaces** the earlier
   one, while a projection conversion is **appended** — registering the same delegate twice installs it

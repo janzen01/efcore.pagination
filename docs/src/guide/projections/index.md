@@ -266,7 +266,7 @@ this is the contract, not an implementation detail:
   not the execution context that `AsyncLocal` flows on. Do not block in them either way.
 - **A source that is not an EF Core queryable executes synchronously.** The engine has two legs: Entity
   Framework Core's, and an in-memory one for a plain `IQueryable` such as `List<T>.AsQueryable()`. On the
-  in-memory leg the terminal operators are `Count()` and `ToArray()`, which run on the calling thread — fine for
+  in-memory leg the terminal operators are `Count()` and `ToList()`, which run on the calling thread — fine for
   a test, not something to put on a request path. A provider that is asynchronous *without* being EF Core's —
   what a queryable-shaped mocking library produces — is neither leg and is refused with a
   `NotSupportedException` saying so. Deliberately **not** a `PaginateQueryException`: that type is the `400`
