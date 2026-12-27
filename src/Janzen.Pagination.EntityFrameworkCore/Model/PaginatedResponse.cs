@@ -95,7 +95,7 @@ public sealed record PaginatedMeta(
 	/// <summary>
 	///     The searchable fields the term actually ran over — again effective, so an omitted <c>searchBy</c> reports
 	///     every configured searchable field instead of an empty list the client would have to interpret. Empty when
-	///     no search ran.
+	///     no search ran, or when the config sets <c>IgnoreSearchByInQueryParam()</c>, which withholds the names.
 	/// </summary>
 	[JsonPropertyName("searchBy")]
 	public IReadOnlyList<string> SearchBy { get; init; } = [];

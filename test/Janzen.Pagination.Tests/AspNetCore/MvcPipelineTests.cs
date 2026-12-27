@@ -177,6 +177,8 @@ public sealed class MvcPipelineTests(PaginationHostFixture fixture) : IClassFixt
 	[InlineData("/mvc/products?sortBy=name:UP")]
 	[InlineData("/minimal/products?sortBy=name:UP")]
 	[InlineData("/grouped/products?sortBy=name:UP")]
+	[InlineData("/mvc/products?sortBy=name:U%0D%0AP")]
+	[InlineData("/minimal/products?sortBy=name:U%0D%0AP")]
 	public async Task A_rejected_query_leaves_one_entry_in_the_log(string url) {
 
 		fixture.Log.Entries.Clear();

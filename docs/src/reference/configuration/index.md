@@ -369,8 +369,9 @@ via `?searchBy=`.
 ```
 
 Drops `searchBy` from the contract. `search` then always spans every searchable field, a supplied `searchBy`
-is neither applied nor validated, and the OpenAPI transformer stops emitting the parameter. Use it when
-letting callers name individual fields would disclose which columns exist.
+is neither applied nor validated, the OpenAPI transformer stops emitting the parameter, and
+[`meta.searchBy`](../response/#meta) stays `[]` even when a search ran. Use it when letting callers name
+individual fields would disclose which columns exist.
 
 **Rejects:** nothing.
 
