@@ -444,9 +444,8 @@ independent of each other — consumers pick the extensions they need:
   `int` defaults, naming one guard silently reset the other three to the constants, discarding shared values the
   caller never mentioned. Source-compatible and binary-breaking, it shipped in `10.1.0` as the only
   **signature** entry among twelve `CompatibilitySuppressions.xml` entries against the `10.0.3` baseline — the
-  other eleven were `CP0014`s the attribute rule surfaced. Moving the baseline to `10.1.0` retired all twelve. On
-  the 11.x line each package carries exactly one entry, a `PKV006` for the `net10.0` target it no longer ships;
-  anything else there is a new break, recorded the same way.
+  other eleven were `CP0014`s the attribute rule surfaced. Moving the baseline to `10.1.0` retired all twelve. The
+  11.x packages carry no entry; anything that appears there is a new break, recorded the same way.
   Both `Filterable` overloads have an **operator-less sibling** (`.Filterable(name, expr)`) whitelisting
   `PaginateFilterOperators.For<TValue>()` — the public derivation, and the single place a later release widens a
   row (which then widens every shorthand field on rebuild: release-note it). Ranges are deliberately withheld
@@ -773,9 +772,13 @@ needs, in order — most of them are guarded, and the guard fires *after* the ta
    superseded one (regenerate with `dotnet pack -p:ApiCompatGenerateSuppressionFile=true` rather than
    hand-editing). Skip that follow-up and the guard keeps validating against an ever-older surface, and the
    stale suppressions hide the next accidental break behind the same target. An `-rc.N` is not a baseline.
-   **While two lines are live, a release of the older line owes the same follow-up on `master` too**: raise the
-   newer line's baseline to the older line's release. A member the older line shipped and `master` lacks then
-   fails package validation on `master`, instead of vanishing silently from the next major.
+   **The baseline is always the line's own last stable release.** A new line has none until its first stable
+   release, and nothing is compared until then. The older line's releases are no substitute: they hold only the
+   older framework, so package validation against one compares nothing and stays green.
+   **While two lines are live, check by hand after every release of the older line** that `master` lacks nothing
+   it shipped. On `master`, with the new tag in place of `v10.1.3`, this prints each line of that tag's
+   `PublicAPI.Shipped.txt` files that is in neither `Shipped` nor `Unshipped` here, so it should print nothing:
+   `for f in src/*/PublicAPI.Shipped.txt; do git show v10.1.3:$f | grep -Fxvf <(cat $f ${f%Shipped.txt}Unshipped.txt) | sed "s|^|$f: |"; done`
 5. Release notes go **on the GitHub release** — there is no changelog file, and `PackageReleaseNotes` points at
    the Releases page.
 6. Publishing authenticates by **Trusted Publishing (OIDC)**, so there is no API key anywhere. The policy lives

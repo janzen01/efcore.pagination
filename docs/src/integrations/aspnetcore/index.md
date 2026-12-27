@@ -206,17 +206,17 @@ Registering MVC does not put it on a Minimal API response — an app with contro
 
 ### In the server log
 
-The response says what was wrong with the request, never why a parser refused it. Both filters therefore write each
-rejection to the log, under the category `Janzen.Pagination.AspNetCore` (up to `11.0.0` nothing was logged):
+The response says what was wrong with the request, but usually not why a parser refused it. Both filters therefore
+write each rejection to the log, under the category `Janzen.Pagination.AspNetCore` (up to `11.0.0` nothing was logged):
 
 | Level | When | What it holds |
 |-------|------|---------------|
 | `Warning` | the `code` is `ValueTypeNotSupported`: a field is declared filterable, but nothing can parse its type | the message, which names the configured field |
 | `Debug` | every other rejection | the `code` and the exception, with its inner exception where there is one |
 
-The warning is a mistake in the server's configuration, not in the request: no value works on that field until a
-[parser is registered](/integrations/custom-types/). The debug entries are off in an application that logs from
-`Information` up; turn them on in `appsettings.json`:
+The warning is a mistake in the server's configuration, not in the request: no value sent with that operator can
+work until a [parser is registered](/integrations/custom-types/) or the operator is removed from the field. The
+debug entries are off in an application that logs from `Information` up; turn them on in `appsettings.json`:
 
 ```json
 {

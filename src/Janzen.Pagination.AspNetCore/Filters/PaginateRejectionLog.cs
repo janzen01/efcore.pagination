@@ -17,17 +17,15 @@ internal static partial class PaginateRejectionLog {
 
 	/// <summary>
 	///     Writes the entry for <paramref name="exception" />: a warning when the server cannot parse the type of a
-	///     field it declares filterable, because no value a caller sends can work there, and a debug entry for every
-	///     other rejection. An application without logging services gets no entry.
+	///     field it declares filterable, because no value a caller sends with that operator can work, and a debug entry
+	///     for every other rejection. An application without logging services gets no entry.
 	/// </summary>
 	public static void Write(HttpContext httpContext, PaginateQueryException exception) {
-
 		// Annotated as never null, and null all the same on a context built outside a host.
 		if (httpContext.RequestServices?.GetService<ILoggerFactory>()?.CreateLogger(Category) is not { } logger) return;
 
 		if (exception.Code == PaginateQueryError.ValueTypeNotSupported) ValueTypeNotSupported(logger, exception.Message);
 		else QueryRejected(logger, exception.Code, exception);
-
 	}
 
 	[LoggerMessage(EventId = 1, EventName = "QueryRejected", Level = LogLevel.Debug, Message = "Pagination query rejected with 400: {Code}.")]

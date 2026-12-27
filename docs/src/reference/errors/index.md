@@ -146,7 +146,7 @@ Raised when the text after the operator cannot become the field's CLR type. See
 | `Value 'v' is not a valid duration: a duration in years or months has no fixed length.` | `ValueInvalid` | the same `Y`/`M` refusal on a NodaTime `Duration` field | as above — one rule, two packages, each keeping its own wording |
 | `Value for 'x' must not be empty.` | `ValueEmpty` | an empty or whitespace-only value against a **non-nullable** target that is not `string`. A nullable target reads it as `null` instead, and `string` takes it verbatim | send a value, or use `$null` |
 | `Filter 'x' requires a value; use '$null' to match rows with no value.` | `ValueEmpty` | an empty or whitespace-only value on a filter criterion (`?filter.price=$eq:`), before conversion runs | send a value, or `$null` — which the field has to whitelist, exactly as any other operator does |
-| `Filtering values for 'x' is not supported.` | `ValueTypeNotSupported` | a field whose CLR type has no registered parser, no built-in arm and no `IParsable<TSelf>`. The **type** was refused, so the value was never read — which is what separates this code from `ValueInvalid`. The server [logs a warning](/integrations/aspnetcore/#in-the-server-log), because the mistake is in its configuration | register one with [`PaginateTypeSupport`](/integrations/custom-types/) |
+| `Filtering values for 'x' is not supported.` | `ValueTypeNotSupported` | a field whose CLR type has no registered parser, no built-in arm and no `IParsable<TSelf>`. The **type** was refused, so the value was never read — which is what separates this code from `ValueInvalid`. The [ASP.NET Core integration logs a warning](/integrations/aspnetcore/#in-the-server-log), because the mistake is in its configuration | register one with [`PaginateTypeSupport`](/integrations/custom-types/) |
 
 ---
 
@@ -220,3 +220,19 @@ queries, and it passes the filters as a `500` like the others here: nothing in t
 same request succeeds when retried. Retry it, run the page in a snapshot or serializable transaction, or keep the
 query single — see EF Core's
 [breaking-change note](https://learn.microsoft.com/ef/core/what-is-new/ef-core-11.0/breaking-changes).
+
+**Nor is a value the type can hold and the column cannot.** The value parses, so it reaches the database, and on
+SQL Server the refusal is a `500`:
+
+- A column declared [`datetime`](https://learn.microsoft.com/sql/t-sql/data-types/datetime-transact-sql) starts
+  at 1753-01-01, and
+  [`smalldatetime`](https://learn.microsoft.com/sql/t-sql/data-types/smalldatetime-transact-sql) covers
+  1900-01-01 to 2079-06-06. EF Core maps `DateTime` to `datetime2` by default, which has neither limit.
+- [`time`](https://learn.microsoft.com/sql/t-sql/data-types/time-transact-sql), the default for `TimeSpan`,
+  holds 00:00 up to but not including 24 hours: a negative duration or one of 24 hours or more is refused.
+- A [`decimal`](https://learn.microsoft.com/sql/t-sql/data-types/decimal-and-numeric-transact-sql) with too many
+  integer digits is refused. Extra decimal places are no error at all: they are rounded to the scale of the
+  column's mapping, so the filter answers for the rounded value.
+
+The remedy is a column type or mapping that holds what callers may send. All of this is read from Microsoft's
+documentation and the provider's source and has **not** been executed against this library.

@@ -53,12 +53,10 @@ public sealed class RejectionLogTests {
 		var http = new DefaultHttpContext { RequestServices = services };
 
 		if (pipeline == Pipeline.Mvc) {
-
 			var context = new ExceptionContext(new ActionContext(http, new RouteData(), new ActionDescriptor()), []) { Exception = exception };
 			new PaginateExceptionFilter().OnException(context);
 
 			return Assert.IsAssignableFrom<ProblemDetails>(Assert.IsType<ObjectResult>(context.Result).Value).Detail;
-
 		}
 
 		object? result = await new PaginateExceptionEndpointFilter().InvokeAsync(new DefaultEndpointFilterInvocationContext(http), _ => throw exception);
@@ -107,17 +105,15 @@ public sealed class RejectionLogTests {
 	[InlineData(Pipeline.Mvc)]
 	[InlineData(Pipeline.MinimalApi)]
 	public async Task The_logged_cause_quotes_the_value_as_it_was_sent(Pipeline pipeline) {
-
 		var entry = await EntryFor(pipeline, await RejectionOf("day", "$eq:x\r\nforged"));
 
 		Assert.Equal("Value 'xforged' is not a valid local date.", entry.Exception!.Message);
 		Assert.Contains("x\r\nforged", Assert.IsType<UnparsableValueException>(entry.Exception.InnerException).Message, StringComparison.Ordinal);
-
 	}
 
 	/// <summary>
-	///     No value works on such a field, so it is the server's mistake. The entry names the configured field and
-	///     leaves out what the caller sent.
+	///     No value sent with the refused operator can work, so it is the server's mistake. The entry names the
+	///     configured field and leaves out what the caller sent.
 	/// </summary>
 	[Theory]
 	[InlineData(Pipeline.Mvc)]

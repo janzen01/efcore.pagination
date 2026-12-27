@@ -80,9 +80,9 @@ Single-value operators take everything after the operator's colon verbatim, comm
 
 ## Something threw a `500`, not a `400`
 
-`PaginateQueryException` is the only exception the ProblemDetails filter maps. Anything else is a bug in your
-code rather than in the request, and the two most common ones are a queryable-shaped test double and a
-projection:
+`PaginateQueryException` is the only exception the ProblemDetails filter maps. A request can still cause a `500`
+with a value [the column type cannot hold](/reference/errors/#what-is-not-a-400). Otherwise look for a bug in
+your code, and the two most common ones are a queryable-shaped test double and a projection:
 
 > `NotSupportedException` … *"provider is asynchronous but is not Entity Framework Core's"*
 
