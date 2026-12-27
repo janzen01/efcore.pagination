@@ -197,9 +197,9 @@ internal static class PaginateValueConverter {
 
 		} catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException) {
 			throw new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' is not valid for '{field}'.", ex) { Code = PaginateQueryError.ValueInvalid, ValueHadControlCharacters = value.Any(char.IsControl) };
-		} catch (PaginateQueryException rejection) when (value.Any(char.IsControl)) {
+		} catch (PaginateQueryException rejection) {
 			// A registered parser may reject with this type itself, the way the NodaTime ones do.
-			rejection.ValueHadControlCharacters = true;
+			rejection.ValueHadControlCharacters = value.Any(char.IsControl);
 			throw;
 		}
 

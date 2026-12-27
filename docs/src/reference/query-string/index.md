@@ -192,9 +192,9 @@ WHERE "p"."Name" LIKE @p ESCAPE '\'
   supply a [strategy of your own](/integrations/postgresql/#a-strategy-of-your-own).
 - **On SQL Server a few more characters are escaped**, such as the fullwidth `％`. A `varchar` column is
   compared in its collation's code page, and converting the pattern to that code page can turn them into `\`, `%`,
-  `_` or `[` after the engine escaped the term. A query whose provider the engine cannot tell, such as
-  `Database.SqlQuery<string>` or another raw query for a scalar, is treated the same way; every other provider gets
-  these characters as sent. This too is not measured on SQL Server.
+  `_` or `[` after the engine escaped the term. A query that does not name its provider — raw SQL for a
+  scalar, such as `Database.SqlQuery<string>`, or a mapped table-valued function — is treated the same way; every
+  other query on another provider gets these characters as sent. This too is not measured on SQL Server.
 - **Matching is over code points, with no Unicode normalization.** `café` typed as `caf` + `é` (NFC) and the
   same word as `cafe` + a combining acute (NFD) are different terms on every leg, and only the form your rows
   are stored in will match. Normalize on write if your data can arrive in both forms; the library deliberately

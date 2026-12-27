@@ -16,10 +16,11 @@ public sealed class PaginateQueryException : Exception {
 	public PaginateQueryError Code { get; init; }
 
 	/// <summary>
-	///     Set when the rejected value held a control character. The cause belongs to a parser, which may quote the
-	///     value as it was sent, and a cause can hold line breaks of its own, so its text alone does not tell.
+	///     Whether the rejected value held a control character, or <see langword="null" /> when no value conversion
+	///     raised this. A parser may quote the value as it was sent, and its text can hold line breaks of its own, so
+	///     that text alone does not tell whose they are.
 	/// </summary>
-	internal bool ValueHadControlCharacters { get; set; }
+	internal bool? ValueHadControlCharacters { get; set; }
 
 	/// <summary>Creates the exception with a client-safe message.</summary>
 	public PaginateQueryException(string message) : base(message) { }

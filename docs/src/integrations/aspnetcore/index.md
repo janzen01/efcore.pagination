@@ -236,7 +236,8 @@ The exception's message can quote the request, and so can the inner exception, w
 hold a value at its full length. Control characters are left out of both, so a request cannot start a line of its own
 in a plain-text log. An entry that had one to leave out carries a copy of the exception: the `code` and the stack
 traces are the original ones, and an inner exception becomes a plain `System.Exception` whose message starts with the
-original type. The rest of the caller's text stays in the entry, personal data included.
+original type. A parser of your own that decodes a value and then quotes the result has to clean it itself. The rest
+of the caller's text stays in the entry, personal data included.
 :::
 
 ---

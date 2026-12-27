@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace Microsoft.EntityFrameworkCore.SqlServer.Storage.Internal;
 
 /// <summary>Makes a SQLite context look like SQL Server to the engine, whose provider is not referenced here.</summary>
-public sealed class NamedSqlServerTypeMappingSource(
+public class NamedSqlServerTypeMappingSource(
 	TypeMappingSourceDependencies dependencies,
 	RelationalTypeMappingSourceDependencies relationalDependencies
 ) : SqliteTypeMappingSource(dependencies, relationalDependencies);

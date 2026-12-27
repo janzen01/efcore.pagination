@@ -89,7 +89,7 @@ Same three parts, different names in two places:
 | `meta.itemsPerPage` / `totalItems` / `currentPage` / `totalPages` | same names |
 | — | **`meta.itemCount`** — rows on this page, which has no counterpart there |
 | `meta.sortBy` *(request echo)* | same name, **different shape**: `["color:DESC"]`, our own wire form, not `[["color","DESC"]]` |
-| `meta.search` / `searchBy` *(request echo)* | same names, same idea; `searchBy` reports the fields that were actually searched |
+| `meta.search` / `searchBy` *(request echo)* | same names, same idea; `searchBy` reports the fields that were actually searched, and is `[]` under [`IgnoreSearchByInQueryParam()`](/reference/configuration/#ignoresearchbyinqueryparam) |
 | `meta.filter` *(request echo)* | same name, **always an array per field** — `{"status": ["$eq:Active"]}`, never a bare string for a single criterion |
 | — | **`meta.hasPreviousPage` / `hasNextPage`** — the two comparisons, pre-computed |
 | `links.first` / `previous` / `next` / `last` | same names |

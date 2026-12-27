@@ -39,6 +39,7 @@ public sealed class RejectionLogTests {
 	private static object ParseLevel(string value) {
 
 		if (value.StartsWith("unreadable", StringComparison.Ordinal)) throw new UnreadableException();
+		if (value == "top") throw new PaginateQueryException("Pick one of:\n- 1\n- 5", new FormatException());
 
 		try {
 			int level = int.Parse(value, CultureInfo.InvariantCulture);
@@ -156,16 +157,46 @@ public sealed class RejectionLogTests {
 
 	}
 
-	/// <summary>The line break here is .NET's own, so the entry carries the exception itself, not a copy of it.</summary>
+	/// <summary>
+	///     The line break here is .NET's own or the parser's, and the value held none, so the entry carries the
+	///     exception itself, not a copy of it.
+	/// </summary>
+	[Theory]
+	[InlineData(Pipeline.Mvc, "$eq:9")]
+	[InlineData(Pipeline.MinimalApi, "$eq:9")]
+	[InlineData(Pipeline.Mvc, "$eq:top")]
+	[InlineData(Pipeline.MinimalApi, "$eq:top")]
+	public async Task A_rejection_that_breaks_its_own_line_is_logged_as_it_is(Pipeline pipeline, string criterion) {
+
+		var rejection = await RejectionOf("level", criterion);
+
+		Assert.Contains('\n', rejection.Message + rejection.InnerException?.Message);
+		Assert.Same(rejection, (await EntryFor(pipeline, rejection)).Exception);
+
+	}
+
+	/// <summary>
+	///     An application can reject a request with this exception itself, or wrap the engine's. Nothing tells then
+	///     whose the line breaks are, so none of them reaches the log.
+	/// </summary>
 	[Theory]
 	[InlineData(Pipeline.Mvc)]
 	[InlineData(Pipeline.MinimalApi)]
-	public async Task A_cause_that_breaks_its_own_line_is_logged_as_it_is(Pipeline pipeline) {
+	public async Task A_rejection_the_application_built_starts_no_line_in_the_log(Pipeline pipeline) {
 
-		var rejection = await RejectionOf("level", "$eq:9");
+		var wrapped = await RejectionOf("id", "$eq:x\r\nforged");
 
-		Assert.Contains('\n', Assert.IsType<ArgumentOutOfRangeException>(rejection.InnerException).Message);
-		Assert.Same(rejection, (await EntryFor(pipeline, rejection)).Exception);
+		foreach (var rejection in new PaginateQueryException[] {
+			new("Bad tenant.", new FormatException("'x\r\nforged' is not a tenant.")),
+			new(wrapped.Message, wrapped) { Code = wrapped.Code }
+		}) {
+			string text = (await EntryFor(pipeline, rejection)).Exception!.ToString();
+			Assert.Contains("'xforged'", text, StringComparison.Ordinal);
+			Assert.DoesNotContain("\nforged", text, StringComparison.Ordinal);
+		}
+
+		var warning = await EntryFor(pipeline, new PaginateQueryException("No parser for 'x\r\nforged'.") { Code = PaginateQueryError.ValueTypeNotSupported });
+		Assert.StartsWith("No parser for 'xforged'.", warning.Message, StringComparison.Ordinal);
 
 	}
 

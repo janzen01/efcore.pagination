@@ -332,8 +332,9 @@ public static class PaginateQueryableExtensions {
 	}
 
 	// The type mapping source is the provider's own class, or one a consumer derived from it, so its namespace names the
-	// provider. A query that does not lead to one (a scalar SqlQuery) counts as SQL Server: a missing escape hands the
-	// caller a live wildcard, while a spare one is a literal on every provider that does not refuse it.
+	// provider. A query that does not lead to one (a scalar SqlQuery, a mapped table-valued function) counts as SQL
+	// Server: a missing escape hands the caller a live wildcard, while a spare one is a literal on every provider that
+	// does not refuse it.
 	internal static bool MayBeSqlServer(Expression expression) {
 
 		while (expression is MethodCallExpression { Arguments: [var source, ..] }) expression = source;

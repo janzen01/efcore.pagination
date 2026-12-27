@@ -35,17 +35,22 @@ internal static partial class PaginateRejectionLog {
 
 	/// <summary>
 	///     The exception itself, unless the caller's text put a control character into it: then a copy with the same
-	///     code, causes, and stack traces.
+	///     code, causes, and stack traces. A rejection no value conversion raised does not say whose its control
+	///     characters are, so they count as the caller's.
 	/// </summary>
 	private static PaginateQueryException WithoutControlCharacters(PaginateQueryException exception) {
 
-		if (!exception.ValueHadControlCharacters && !exception.Message.Any(char.IsControl)) return exception;
+		if (!(exception.ValueHadControlCharacters ?? HasControlCharacters(exception))) return exception;
 
 		var copy = new PaginateQueryException(PaginateInputGuard.StripControlCharacters(exception.Message), CopyCause(exception.InnerException)!) { Code = exception.Code };
 		CopyStackTrace(exception, copy);
 
 		return copy;
 
+	}
+
+	private static bool HasControlCharacters(Exception? exception) {
+		return exception is not null && (exception.Message.Any(char.IsControl) || HasControlCharacters(exception.InnerException));
 	}
 
 	/// <summary>A cause can be of any type, which nothing here can construct, so the copy names the type in its message.</summary>

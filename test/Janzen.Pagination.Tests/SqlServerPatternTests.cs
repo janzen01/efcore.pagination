@@ -17,6 +17,11 @@ public sealed class SqlServerPatternTests {
 
 	private sealed record UnmappedRow(int Id, string Name);
 
+	private sealed class OwnTypeMappingSource(
+		TypeMappingSourceDependencies dependencies,
+		RelationalTypeMappingSourceDependencies relationalDependencies
+	) : NamedSqlServerTypeMappingSource(dependencies, relationalDependencies);
+
 	private static TestDbContext CreateContext(bool sqlServer) {
 
 		var builder = new DbContextOptionsBuilder<TestDbContext>().UseSqlite();
@@ -47,7 +52,15 @@ public sealed class SqlServerPatternTests {
 		Assert.Contains("'%Þór%'", Sql(false, Query.Search("Þór")), StringComparison.Ordinal);
 	}
 
-	/// <summary>Raw SQL that returns a scalar has no entity type behind it, so it is the one query that hides its provider.</summary>
+	/// <summary>The class a consumer derived from the provider's own lives in the consumer's namespace.</summary>
+	[Fact]
+	public void A_type_mapping_source_derived_from_the_providers_own_is_recognized() {
+		using var context = new TestDbContext(new DbContextOptionsBuilder<TestDbContext>().UseSqlite().ReplaceService<IRelationalTypeMappingSource, OwnTypeMappingSource>().Options);
+
+		Assert.True(PaginateQueryableExtensions.MayBeSqlServer(context.Products.AsQueryable().Expression));
+	}
+
+	/// <summary>Raw SQL that returns a scalar has no entity type behind it, so nothing in the query names its provider.</summary>
 	[Fact]
 	public void A_query_whose_provider_cannot_be_told_counts_as_sql_server() {
 		using var context = CreateContext(false);
