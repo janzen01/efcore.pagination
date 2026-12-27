@@ -43,6 +43,14 @@ Four cases where the predicate the engine emits is not the one the checklist abo
 | `$ilike` / `$contains` on a string | `col LIKE '%term%'` | never index-servable by a B-tree under either strategy. A `pg_trgm` GIN or GiST index is the answer on PostgreSQL, for both strategies |
 | `$contains` on a **collection** | one predicate per value, `AND`-ed: `value = ANY(col)` on a PostgreSQL array column, `col @> to_jsonb(value)` on a `jsonb` list | a PostgreSQL `array_ops` GIN index indexes `&&`, `@>`, `<@` and `=` over two arrays, not a scalar against an array column, so it does not serve the first, and the array is unnested per row. A GIN index on the `jsonb` column serves the second. The SQL text grows with the caller's value count in both |
 
+On PostgreSQL, `$contains` over values projected from a navigation (`r => r.Slots.Select(s => s.StartsAt)`) is one
+subquery per value, and [JIT compilation](https://www.postgresql.org/docs/18/jit-decision.html) can take far longer than
+running them. The server compiles a statement whose estimated cost is above `jit_above_cost`, and the estimate is far
+too high for a table without statistics. Measured over a table of four rows that was never analyzed: 900 values ran into
+the 30-second command timeout on the official PostgreSQL 18.6 image, which comes with JIT, and take about 20 ms on a
+server without it. Keep `maxFilterValues` low on such a field, run `ANALYZE` after filling a table, or turn JIT off for
+the application with `Options=-c jit=off` in the connection string.
+
 `$in` is the well-behaved one: the whole list is sent as a **single** collection parameter, so one SQL shape
 and one plan-cache entry serve every cardinality. That is deliberate and is not configurable — EF Core 10's
 `UseParameterizedCollectionMode` and `EF.Constant(...)` do not reach it, because the engine wraps the array in

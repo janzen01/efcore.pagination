@@ -218,12 +218,12 @@ public sealed class ValueShapeTests(ValueShapeFixture fixture) : IClassFixture<V
 
 	// In memory == on such a class compares references, so no parsed value would ever be found.
 	[Fact]
-	public void Contains_over_a_projection_in_memory_matches_by_equals() {
+	public void Contains_over_a_list_in_memory_matches_by_equals() {
 		PaginateTypeSupport.RegisterValueParser(typeof(Mark), value => new Mark(value));
 		var config = PaginateConfig<Marked>.Create(b => b
 			.WithLimits(50, 50)
 			.WithTieBreaker(m => m.Id)
-			.Filterable("marks", m => m.Marks.Select(mark => mark), PaginateFilterOperator.Contains)
+			.Filterable("marks", m => m.Marks, PaginateFilterOperator.Contains)
 		);
 		List<Marked> rows = [new(1, [new Mark("a")]), new(2, [new Mark("b")])];
 
