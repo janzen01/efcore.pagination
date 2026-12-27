@@ -67,7 +67,7 @@ public sealed class PostgreSqlFixture : IAsyncLifetime {
 [Collection("LikeDefaults")]
 public sealed class PostgreSqlLegTests(PostgreSqlFixture fixture) : IClassFixture<PostgreSqlFixture>, IDisposable {
 
-	private const string Gate = "Set " + PostgreSqlFixture.ConnectionStringVariable + " to a throwaway PostgreSQL database to run this leg.";
+	public const string Gate = "Set " + PostgreSqlFixture.ConnectionStringVariable + " to a throwaway PostgreSQL database to run this leg.";
 
 	private readonly IPaginateLikeStrategy _previous = PaginateLikeDefaults.Strategy;
 

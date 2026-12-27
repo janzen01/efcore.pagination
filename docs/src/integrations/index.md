@@ -1,7 +1,7 @@
 # Integrations
 
 The engine is provider-agnostic and knows only the BCL's value types. Everything else is an extension point,
-and every package in this section is nothing more than a pre-built use of one:
+and every package in this section is a pre-built use of one:
 
 | Package | Extension point it uses | Page |
 |---------|-------------------------|------|

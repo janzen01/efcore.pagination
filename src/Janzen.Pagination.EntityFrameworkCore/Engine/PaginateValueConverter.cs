@@ -53,11 +53,12 @@ internal static class PaginateValueConverter {
 	///     Converts one raw query-string value to <paramref name="targetType" />. Every failure names
 	///     <paramref name="field" /> rather than the CLR type behind it: a type name in a 400 tracks the domain
 	///     model closely enough that probing a few fields reconstructs it, and the field name is the token the
-	///     caller actually sent.
+	///     caller actually sent. <paramref name="database" /> says that the value goes to a relational database,
+	///     which a registered type may want in another form.
 	/// </summary>
 	[RequiresUnreferencedCode(PaginateQueryableExtensions.AotIncompatibleMessage)]
 	[RequiresDynamicCode(PaginateQueryableExtensions.AotIncompatibleMessage)]
-	public static object? Convert(string value, Type targetType, string field) {
+	public static object? Convert(string value, Type targetType, string field, bool database = false) {
 
 		var type = targetType.GetNullableUnderlyingType() ?? targetType;
 
@@ -76,7 +77,7 @@ internal static class PaginateValueConverter {
 			// The registry runs FIRST so a consumer can override a built-in decision. Consulted last — as it was
 			// until 10.0.3 — a registration for an already-supported type was a silent no-op, so everyone it
 			// affected was someone who tried to override and never found out they hadn't.
-			if (PaginateTypeSupport.TryParseValue(type, value, out var custom)) {
+			if (PaginateTypeSupport.TryParseValue(type, value, database, out var custom)) {
 				// Func<string, object?> invites it, but a parser signals bad input by throwing and null is not an
 				// answer: against a target that cannot hold one it reached Expression.Constant(null, typeof(T)).
 				return custom is null && targetType.IsValueType && targetType.GetNullableUnderlyingType() is null

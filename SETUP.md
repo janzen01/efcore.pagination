@@ -58,7 +58,8 @@ $env:JANZEN_TEST_POSTGRES = "Host=localhost;Port=5432;Database=janzen_pagination
 dotnet test Janzen.Pagination.slnx -c Release
 ```
 
-**The database it names is dropped and recreated**, so point it at a throwaway one. CI supplies the variable from a
+**The database it names is dropped and recreated**, and so is a second one with `_shapes` added to that name, which
+stays on the server. Point it at a throwaway one. CI supplies the variable from a
 `postgres:18.6` service container on the Ubuntu runner — service containers are Linux-only on GitHub-hosted runners,
 which is why that leg is not on the three-OS matrix — and the job is part of `ci-ok`, so the assertions are never
 skipped anywhere that decides whether code merges.

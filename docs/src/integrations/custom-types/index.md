@@ -1,7 +1,7 @@
 # Custom types
 
 `PaginateTypeSupport` is an append-only, process-wide registry. Call it once at startup, before the first
-query. It is exactly what the [NodaTime](../nodatime/) package uses — nothing there is privileged.
+query. The [NodaTime](../nodatime/) package is built on it too.
 
 ## `RegisterValueParser` — make a type filterable
 
@@ -137,7 +137,8 @@ Three properties of the registry worth knowing before you call it:
   it lazily on first use is how that becomes an intermittent bug.
 
 Because it is the same registry the [NodaTime](../nodatime/) package uses, anything that package does to
-`Instant` and `LocalDate` is something you can do to a type of your own. There is no privileged path.
+`Instant` and `LocalDate` is something you can do to a type of your own. The one registration it makes without a
+public call is [`OffsetDateTime` on a database](../nodatime/#offsetdatetime-on-a-database).
 
 ## What it cannot do
 

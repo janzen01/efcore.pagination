@@ -98,6 +98,31 @@ public sealed class LinkTests(SqliteFixture fixture) : IClassFixture<SqliteFixtu
 		Assert.StartsWith("/products?", (await LinksFor(1, Context)).First);
 	}
 
+	/// <summary>
+	///     A reference starting with <c>//</c> names a host, so a request path that starts that way must not become a
+	///     link as it stands. Only the leading run is reduced, and the context keeps the path it was given.
+	/// </summary>
+	[Theory]
+	[InlineData("", "")]
+	[InlineData("/", "/")]
+	[InlineData("//", "/")]
+	[InlineData("///x", "/x")]
+	[InlineData("//evil.example/x", "/evil.example/x")]
+	[InlineData("/api//x", "/api//x")]
+	[InlineData("https://host/x", "https://host/x")]
+	public async Task A_leading_run_of_slashes_is_reduced_to_one(string path, string linked) {
+
+		var context = new PaginateLinkContext(path, []);
+		var links = await LinksFor(2, context);
+
+		Assert.Equal(
+			[$"{linked}?page=1", $"{linked}?page=1", $"{linked}?page=3", $"{linked}?page=3", $"{linked}?page=2"],
+			[links.First, links.Previous, links.Next, links.Last, links.Current]
+		);
+		Assert.Equal(path, context.Path);
+
+	}
+
 	[Fact]
 	public void A_path_that_was_never_escaped_is_refused() {
 		// "/t/x?y/products?page=1" — the query string becomes "y/products?page=1", so the link addresses a

@@ -64,7 +64,9 @@ public static class PaginateNodaTime {
 			PaginateTypeSupport.RegisterValueParser(typeof(LocalDate), value => ParseNodaTime(value, LocalDatePattern.Iso, "local date"));
 			PaginateTypeSupport.RegisterValueParser(typeof(LocalDateTime), value => ParseNodaTime(value, LocalDateTimePattern.ExtendedIso, "local date-time"));
 			PaginateTypeSupport.RegisterValueParser(typeof(LocalTime), value => ParseNodaTime(value, LocalTimePattern.ExtendedIso, "local time"));
-			PaginateTypeSupport.RegisterValueParser(typeof(OffsetDateTime), value => ParseNodaTime(value, OffsetDateTimePattern.ExtendedIso, "offset date-time"));
+			// Two parsers: Npgsql writes only a zero offset to timestamptz, so a relational database gets the instant in UTC.
+			// Elsewhere the caller's offset has to stay, because NodaTime's equality compares local time and offset.
+			PaginateTypeSupport.RegisterValueParser(typeof(OffsetDateTime), value => ParseOffsetDateTime(value), value => ParseOffsetDateTime(value).WithOffset(Offset.Zero));
 			PaginateTypeSupport.RegisterValueParser(typeof(YearMonth), value => ParseNodaTime(value, YearMonthPattern.Iso, "year-month"));
 			PaginateTypeSupport.RegisterValueParser(typeof(Duration), ParseDuration);
 
@@ -94,10 +96,11 @@ public static class PaginateNodaTime {
 		var utc = InstantPattern.ExtendedIso.Parse(value);
 		if (utc.Success) return utc.Value;
 
+		// The cause kept below is this parse's: the offset form is the wider of the two accepted ones.
 		var offset = OffsetDateTimePattern.ExtendedIso.Parse(value);
 		return offset.Success
 			? offset.Value.ToInstant()
-			: throw new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' is not a valid instant.") { Code = PaginateQueryError.ValueInvalid };
+			: throw new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' is not a valid instant.", offset.Exception) { Code = PaginateQueryError.ValueInvalid };
 
 	}
 
@@ -129,11 +132,13 @@ public static class PaginateNodaTime {
 
 	}
 
-	private static object ParseNodaTime<T>(string value, IPattern<T> pattern, string displayName) {
+	private static OffsetDateTime ParseOffsetDateTime(string value) { return ParseNodaTime(value, OffsetDateTimePattern.ExtendedIso, "offset date-time"); }
+
+	private static T ParseNodaTime<T>(string value, IPattern<T> pattern, string displayName) where T : struct {
 		var result = pattern.Parse(value);
 		// Echo, like every other message the engine builds from caller text: this one is interpolated straight
 		// into a ProblemDetails `detail`, so an unbounded value or an embedded CR/LF reaches a log sink verbatim.
-		return result.Success ? result.Value! : throw new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' is not a valid {displayName}.") { Code = PaginateQueryError.ValueInvalid };
+		return result.Success ? result.Value : throw new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' is not a valid {displayName}.", result.Exception) { Code = PaginateQueryError.ValueInvalid };
 	}
 
 	/// <summary>

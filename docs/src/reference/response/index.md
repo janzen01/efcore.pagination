@@ -198,13 +198,15 @@ Four rules, and the first two bite:
 
 - **Supply keys and values raw.** The builder percent-encodes both, so pre-escaping double-encodes them —
   `$eq:Active`, not `%24eq%3AActive`.
-- **Supply the path already escaped.** It is emitted verbatim before the `?`, so the opposite rule applies to
-  it: in ASP.NET Core take `PathString.ToUriComponent()`, elsewhere escape each segment with
+- **Supply the path already escaped.** It is emitted before the `?` without further escaping, so the opposite
+  rule applies to it: in ASP.NET Core take `PathString.ToUriComponent()`, elsewhere escape each segment with
   `Uri.EscapeDataString` and join with `/`. A path carrying a character no URI path can hold — a space or
   ``? # " < > \ ` ^ { | }`` — is rejected with an `ArgumentException` at construction, because emitting it
   would produce a link to a different resource: `new PaginateLinkContext($"/t/{slug}/products", [])` with
   `slug = "x?y"` yields `/t/x?y/products?page=1`, whose query string is `y/products?page=1`. A `null` path or
-  parameter list is rejected the same way, with `ArgumentNullException`.
+  parameter list is rejected the same way, with `ArgumentNullException`. In the links, a leading run of slashes
+  is reduced to one, because a link that starts with `//` names another host: a request for
+  `//evil.example/products` gets links to `/evil.example/products` on your own host.
 - Any `page` entry is **dropped and re-added** per link, so including one is harmless.
 - Repeat a key to carry a multi-valued parameter (`sortBy`, `filter.<field>`).
 
