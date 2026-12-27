@@ -93,6 +93,19 @@ public sealed class ConfigDefaultsTests : IDisposable {
 	}
 
 	[Fact]
+	public void The_contains_limit_resolves_like_every_other_guard() {
+
+		PaginateConfigDefaults.Shared = new PaginateConfigDefaults { DefaultLimit = 10, MaxLimit = 10, ContainsLimit = PaginateContainsLimit.None };
+
+		var defaults = new PaginateConfigDefaults { ContainsLimit = PaginateContainsLimit.PerCriterion };
+
+		Assert.Equal(PaginateContainsLimit.None, Build(_ => { }).ContainsLimit);
+		Assert.Equal(PaginateContainsLimit.PerCriterion, Build(defaults, _ => { }).ContainsLimit);
+		Assert.Equal(PaginateContainsLimit.PerRequest, Build(defaults, b => b.WithContainsLimit(PaginateContainsLimit.PerRequest)).ContainsLimit);
+
+	}
+
+	[Fact]
 	public void Unlimited_is_deliberately_not_shareable() {
 		// There is no MaxRows on the defaults object: an unbounded read is a claim about one resource's size.
 		var config = Build(new PaginateConfigDefaults { DefaultLimit = 10, MaxLimit = 10 }, _ => { });

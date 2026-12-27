@@ -51,3 +51,20 @@ public enum PaginateFilterOperator {
 	Between
 
 }
+
+/// <summary>
+///     How the values of <c>$contains</c> on a collection field are counted against <c>MaxFilterValues</c>. Each of
+///     them is a condition of its own in the query, so their sum is what the database pays for.
+/// </summary>
+public enum PaginateContainsLimit {
+
+	/// <summary>Added up over every criterion and every collection field of one request. The default.</summary>
+	PerRequest,
+
+	/// <summary>Counted in each criterion alone, the way <c>$in</c> is.</summary>
+	PerCriterion,
+
+	/// <summary>Not counted at all, so only the size of the request bounds the number of conditions.</summary>
+	None
+
+}

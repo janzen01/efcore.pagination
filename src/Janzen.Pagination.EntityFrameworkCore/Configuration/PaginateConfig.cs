@@ -32,9 +32,18 @@ public interface IPaginateConfig {
 	/// <summary>
 	///     Maximum number of comma-separated values in one filter list — <c>$in</c>, <c>$btw</c> and <c>$contains</c> on
 	///     a collection field. Counted per criterion, so it bounds one list rather than the request; a longer list is a
-	///     400. Defaults to 100, set by <see cref="PaginateConfigBuilder{TEntity}.WithGuards" />.
+	///     400. <see cref="ContainsLimit" /> says how <c>$contains</c> on a collection is counted, which by default is
+	///     over the whole request. Defaults to 100, set by <see cref="PaginateConfigBuilder{TEntity}.WithGuards" />.
 	/// </summary>
 	int MaxFilterValues { get; }
+
+	/// <summary>
+	///     How the values of <c>$contains</c> on a collection field are counted against <see cref="MaxFilterValues" />:
+	///     over the whole request, which is the default, in each criterion alone, or not at all. Set by
+	///     <see cref="PaginateConfigBuilder{TEntity}.WithContainsLimit" />.
+	/// </summary>
+	/// <remarks>A default interface member so an existing external implementation of this interface keeps compiling.</remarks>
+	PaginateContainsLimit ContainsLimit => PaginateContainsLimit.PerRequest;
 
 	/// <summary>
 	///     Maximum number of filter criteria in one request, counted across every <c>filter.&lt;field&gt;</c> value of
@@ -316,6 +325,7 @@ public sealed class PaginateConfig<TEntity> : IPaginateConfig {
 		DefaultLimit = limits.DefaultLimit;
 		MaxLimit = limits.MaxLimit;
 		MaxFilterValues = limits.MaxFilterValues;
+		ContainsLimit = limits.ContainsLimit;
 		MaxFilterConditions = limits.MaxFilterConditions;
 		MaxSortFields = limits.MaxSortFields;
 		MaxSearchLength = limits.MaxSearchLength;
@@ -364,6 +374,9 @@ public sealed class PaginateConfig<TEntity> : IPaginateConfig {
 
 	/// <inheritdoc />
 	public int MaxFilterValues { get; }
+
+	/// <inheritdoc />
+	public PaginateContainsLimit ContainsLimit { get; }
 
 	/// <inheritdoc />
 	public int MaxFilterConditions { get; }
@@ -481,6 +494,7 @@ public sealed class PaginateConfigBuilder<TEntity> {
 	// PaginateConfigDefaults.Shared be consulted before the constants above.
 	private int? _maxFilterConditions;
 	private int? _maxFilterValues;
+	private PaginateContainsLimit? _containsLimit;
 	private int? _maxLimit;
 	private int? _maxSortFields;
 	private int? _maxSearchLength;
@@ -527,6 +541,22 @@ public sealed class PaginateConfigBuilder<TEntity> {
 		_maxFilterConditions = maxFilterConditions ?? _maxFilterConditions;
 		_maxSortFields = maxSortFields ?? _maxSortFields;
 		_maxSearchLength = maxSearchLength ?? _maxSearchLength;
+		return this;
+	}
+
+	/// <summary>
+	///     Sets how the values of <c>$contains</c> on a collection field are counted against <c>maxFilterValues</c>.
+	///     Unset, they are added up over the whole request, because each one is a condition of its own in the query and
+	///     a list split over several criteria costs the database the same as one long list.
+	/// </summary>
+	/// <remarks>
+	///     It concerns <c>$contains</c> on a collection only: <c>$in</c> and <c>$btw</c> are counted per criterion
+	///     either way, and <c>$contains</c> on a string field takes one value. Raise <c>maxFilterValues</c> first when
+	///     the default is too low. <see cref="PaginateContainsLimit.None" /> leaves the number of conditions to the
+	///     caller, and a database refuses a statement with too many of them.
+	/// </remarks>
+	public PaginateConfigBuilder<TEntity> WithContainsLimit(PaginateContainsLimit limit) {
+		_containsLimit = limit;
 		return this;
 	}
 
@@ -816,6 +846,7 @@ public sealed class PaginateConfigBuilder<TEntity> {
 			defaultLimit,
 			maxLimit,
 			Resolve(_maxFilterValues, d => d.MaxFilterValues) ?? DefaultMaxFilterValues,
+			Resolve(_containsLimit, d => d.ContainsLimit) ?? PaginateContainsLimit.PerRequest,
 			Resolve(_maxFilterConditions, d => d.MaxFilterConditions) ?? DefaultMaxFilterConditions,
 			Resolve(_maxSortFields, d => d.MaxSortFields) ?? DefaultMaxSortFields,
 			Resolve(_maxSearchLength, d => d.MaxSearchLength) ?? DefaultMaxSearchLength,
@@ -877,7 +908,7 @@ public sealed class PaginateConfigBuilder<TEntity> {
 			_likeStrategy
 		);
 
-		int? Resolve(int? own, Func<PaginateConfigDefaults, int?> read) { return own ?? (defaults is null ? null : read(defaults)) ?? read(shared); }
+		T? Resolve<T>(T? own, Func<PaginateConfigDefaults, T?> read) where T : struct { return own ?? (defaults is null ? null : read(defaults)) ?? read(shared); }
 
 	}
 
@@ -895,11 +926,12 @@ public sealed class PaginateConfigBuilder<TEntity> {
 
 }
 
-/// <summary>The resolved numeric limits of one configuration, gathered so the config constructor is not nine adjacent ints.</summary>
+/// <summary>The resolved limits of one configuration, gathered so the config constructor is not a row of adjacent ints.</summary>
 internal readonly record struct PaginateLimits(
 	int DefaultLimit,
 	int MaxLimit,
 	int MaxFilterValues,
+	PaginateContainsLimit ContainsLimit,
 	int MaxFilterConditions,
 	int MaxSortFields,
 	int MaxSearchLength,

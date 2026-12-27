@@ -112,8 +112,10 @@ public sealed class PatternGuardedConfigProvider : IPaginateConfigProvider<Produ
 			.WithTieBreaker(p => p.Id)
 			.WithMinSearchLength(5)
 			.WithGuards(maxSearchLength: 6)
+			.WithContainsLimit(PaginateContainsLimit.None)
 			.Sortable("rank", p => p.Rank)
 			.Filterable("name", p => p.Name, PaginateFilterOperator.ILike)
+			.Filterable("tags", p => p.Tags, PaginateFilterOperator.Contains)
 		);
 
 	}
@@ -137,6 +139,7 @@ public sealed class GuardedConfigProvider : IPaginateConfigProvider<Product> {
 			.DefaultSortBy("rank", PaginateSortDirection.Desc)
 			.Searchable("name", p => p.Name)
 			.Filterable("status", p => p.Status, PaginateFilterOperator.Eq)
+			.Filterable("tags", p => p.Tags, PaginateFilterOperator.Contains)
 		);
 
 	}
@@ -714,6 +717,13 @@ public sealed class OpenApiTests(OpenApiDocumentFixture fixture) : IClassFixture
 		Assert.Contains("25", description, StringComparison.Ordinal);
 		Assert.Contains("8 filter criteria", description, StringComparison.Ordinal);
 
+	}
+
+	[Fact]
+	public void A_collection_filter_says_how_its_contains_values_are_counted() {
+		Assert.Contains("more than 25 return 400", Description("/guarded", "filter.tags"), StringComparison.Ordinal);
+		Assert.Contains("The number of `$contains` values is not limited.", Description("/pattern-guarded", "filter.tags"), StringComparison.Ordinal);
+		Assert.DoesNotContain("added up", Description("/guarded", "filter.status"), StringComparison.Ordinal);
 	}
 
 	[Fact]

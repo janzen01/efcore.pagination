@@ -49,6 +49,7 @@ public static class PaginateQueryableExtensions {
 
 		Expression? aggregate = null;
 		int conditionCount = 0;
+		int containsValueCount = 0;
 
 		// Field lookup is case-insensitive, but a hand-built Filters map need not be -- the type's own default
 		// is an ordinal dictionary -- so two keys can resolve to one configured field. Their criteria are then
@@ -84,7 +85,19 @@ public static class PaginateQueryableExtensions {
 					throw new PaginateQueryException($"Filter '{fieldName}' must not begin with '{PaginateFilterParser.GetConnectorToken(leading)}'; a connector joins a criterion to the one before it.") { Code = PaginateQueryError.FilterConnectorMisplaced };
 				}
 
-				var criterionExpression = field.BuildExpression(entity, criterion, context, config.MaxFilterValues);
+				bool isCollectionContains = criterion.Operator == PaginateFilterOperator.Contains && field.Type != typeof(string);
+				int maxFilterValues = isCollectionContains && config.ContainsLimit == PaginateContainsLimit.None ? int.MaxValue : config.MaxFilterValues;
+
+				var criterionExpression = field.BuildExpression(entity, criterion, context, maxFilterValues);
+
+				// Each value is a condition of its own there, so a list split over criteria or fields costs as much as one
+				// long list. Checked after the build, which has already bounded this one list and names its field.
+				if (isCollectionContains && config.ContainsLimit == PaginateContainsLimit.PerRequest) {
+					containsValueCount += criterion.Value.Split(',', StringSplitOptions.RemoveEmptyEntries).Length;
+					if (containsValueCount > config.MaxFilterValues) {
+						throw new PaginateQueryException($"Too many '$contains' values; at most {config.MaxFilterValues} are allowed in one request.") { Code = PaginateQueryError.TooManyFilterValues };
+					}
+				}
 
 				fieldExpression = fieldExpression is null
 					? criterionExpression
