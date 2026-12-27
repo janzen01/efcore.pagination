@@ -1,7 +1,14 @@
+using Janzen.Pagination.EntityFrameworkCore.Engine;
+using Janzen.Pagination.EntityFrameworkCore.Like;
 using Janzen.Pagination.NodaTime;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
+
+using NodaTime;
+
+using System.Globalization;
+using System.Linq.Expressions;
 
 namespace Janzen.Pagination.Tests;
 
@@ -14,7 +21,7 @@ public sealed class ValueShapeTests(ValueShapeFixture fixture) : IClassFixture<V
 
 	private readonly static PaginateConfig<ValueShape> Config = PaginateConfig<ValueShape>.Create(b => b
 		.WithLimits(50, 50)
-		.WithGuards(maxFilterValues: 1_500)
+		.WithGuards(maxFilterValues: 900)
 		.WithTieBreaker(s => s.Id)
 		.Filterable("numbers", s => s.Numbers, PaginateFilterOperator.Contains)
 		.Filterable("labels", s => s.Labels, PaginateFilterOperator.Contains)
@@ -26,6 +33,12 @@ public sealed class ValueShapeTests(ValueShapeFixture fixture) : IClassFixture<V
 		.Filterable("childWeights", s => s.Children.Select(c => c.Weight), PaginateFilterOperator.Contains)
 		.Filterable("childRatios", s => s.Children.Select(c => c.Ratio), PaginateFilterOperator.Contains)
 		.Filterable("childSerials", s => s.Children.Select(c => c.Serial), PaginateFilterOperator.Contains)
+		.Filterable("childSlots", s => s.Children.Select(c => c.Slot), PaginateFilterOperator.Contains)
+		.Filterable("childMaybeSlots", s => s.Children.Select(c => c.MaybeSlot), PaginateFilterOperator.Contains)
+		.Filterable("childLoads", s => s.Children.Select(c => c.Load), PaginateFilterOperator.Contains)
+		.Filterable("childTallies", s => s.Children.Select(c => c.Tally), PaginateFilterOperator.Contains)
+		.Filterable("childCodes", s => s.Children.Select(c => c.Code), PaginateFilterOperator.Contains)
+		.Filterable("distinctCodes", s => s.Children.Select(c => c.Code).Distinct(), PaginateFilterOperator.Contains)
 		.FilterableMany("childNick", s => s.Children, c => c.Nick, PaginateFilterOperator.Eq)
 		.FilterableMany("childMarks", s => s.Children, c => c.Marks, PaginateFilterOperator.Contains)
 		.Filterable("at", s => s.At, PaginateFilterOperator.In)
@@ -34,6 +47,9 @@ public sealed class ValueShapeTests(ValueShapeFixture fixture) : IClassFixture<V
 		.FilterableMany("childTime", s => s.Children, c => c.Time, PaginateFilterOperator.In)
 		.FilterableMany("storedTime", s => s.StoredTimes, time => time, PaginateFilterOperator.In)
 		.FilterableMany("maybeStoredTime", s => s.MaybeStoredTimes, time => time!.Value, PaginateFilterOperator.In)
+		.FilterableMany("castStoredTime", s => s.MaybeStoredTimes, time => (TimeOnly)time!, PaginateFilterOperator.In)
+		.FilterableMany("liftedStoredTime", s => s.StoredTimes, time => (TimeOnly?)time, PaginateFilterOperator.In)
+		.Filterable("liftedAt", s => (TimeOnly?)s.At, PaginateFilterOperator.In)
 		.Filterable("planned", s => s.Planned, PaginateFilterOperator.Eq, PaginateFilterOperator.In)
 		.Filterable("maybePlanned", s => s.MaybePlanned, PaginateFilterOperator.Eq, PaginateFilterOperator.In)
 		.Filterable("recorded", s => s.Recorded)
@@ -41,7 +57,12 @@ public sealed class ValueShapeTests(ValueShapeFixture fixture) : IClassFixture<V
 		.Filterable("zoned", s => s.Zoned)
 	);
 
-	static ValueShapeTests() { PaginateNodaTime.Register(); }
+	static ValueShapeTests() {
+		PaginateNodaTime.Register();
+		PaginateTypeSupport.RegisterValueParser(typeof(Slot), value => new Slot(TimeOnly.Parse(value, CultureInfo.InvariantCulture)));
+		PaginateTypeSupport.RegisterValueParser(typeof(Load), value => new Load(float.Parse(value, CultureInfo.InvariantCulture)));
+		PaginateTypeSupport.RegisterValueParser(typeof(Tally), value => new Tally { Count = int.Parse(value, CultureInfo.InvariantCulture) });
+	}
 
 	private async Task Selects(ShapeLeg leg, (string Field, string Criterion, int[] Ids) expected) { Assert.Equal(expected.Ids, await fixture.IdsAsync(leg, Config, Query.Filter(expected.Field, expected.Criterion))); }
 
@@ -54,9 +75,7 @@ public sealed class ValueShapeTests(ValueShapeFixture fixture) : IClassFixture<V
 		("labels", "$contains:a", [1, 2]),
 		("labels", "$contains:a,b", [1]),
 		("labels", "$not:$contains:a", [3, 4]),
-		("storedTimes", "$contains:10:30:00", [1, 2]),
-		("storedTimes", "$contains:10:30:00,12:00:00.5", [1]),
-		("storedTimes", "$not:$contains:10:30:00", [3, 4]),
+		("storedTimes", "$contains:12:00:00.5", [1, 3]),
 		("childNames", "$contains:ann", [1, 2]),
 		("childNames", "$contains:ann,bob", [1]),
 		("childNames", "$not:$contains:ann", [3, 4]),
@@ -69,6 +88,17 @@ public sealed class ValueShapeTests(ValueShapeFixture fixture) : IClassFixture<V
 		("childWeights", "$not:$contains:0.1", [3, 4]),
 		("childRatios", "$contains:5.113937389975873e16", [1, 2]),
 		("childSerials", "$contains:18446744073709551615", [1, 2]),
+		("childSlots", "$contains:10:30:00", [1, 2]),
+		("childSlots", "$contains:10:30:00,12:00:00.5", [1]),
+		("childSlots", "$not:$contains:10:30:00", [3, 4]),
+		("childMaybeSlots", "$contains:10:30:00", [1]),
+		("childMaybeSlots", "$not:$contains:10:30:00", [2, 3, 4]),
+		("childLoads", "$contains:0.1", [1, 2]),
+		("childLoads", "$contains:0.1,0.5", [1]),
+		("childLoads", "$not:$contains:0.1", [3, 4]),
+		("childTallies", "$contains:1", [1, 2]),
+		("childTallies", "$contains:1,2", [1]),
+		("childTallies", "$not:$contains:1", [3, 4]),
 		("childMarks", "$contains:x,y", [1]),
 		("childMarks", "$contains:y", [1, 3])
 	);
@@ -77,41 +107,129 @@ public sealed class ValueShapeTests(ValueShapeFixture fixture) : IClassFixture<V
 	[MemberData(nameof(ContainsCases))]
 	public Task Contains_requires_every_value_of_the_list(ShapeLeg leg, (string Field, string Criterion, int[] Ids) expected) { return Selects(leg, expected); }
 
+	// Not on SQLite: a stored collection is JSON there, and EF Core writes a whole second into it as 10:30:00.0000000 but
+	// sends the listed value as 10:30:00, so the two never compare equal.
+	public static MatrixTheoryData<ShapeLeg, (string Field, string Criterion, int[] Ids)> StoredWholeSecondCases => new(
+		[ShapeLeg.Memory, ShapeLeg.PostgreSql],
+		[
+			("storedTimes", "$contains:10:30:00", [1, 2]),
+			("storedTimes", "$contains:10:30:00,12:00:00.5", [1]),
+			("storedTimes", "$not:$contains:10:30:00", [3, 4])
+		]
+	);
+
+	[Theory]
+	[MemberData(nameof(StoredWholeSecondCases))]
+	public Task Contains_finds_a_whole_second_in_a_stored_collection(ShapeLeg leg, (string Field, string Criterion, int[] Ids) expected) { return Selects(leg, expected); }
+
+	// Not in memory, where a list has no collation and $contains compares ordinally.
+	public static MatrixTheoryData<ShapeLeg, (string Field, string Criterion, int[] Ids)> CollationCases => ValueShapeFixture.OnEveryDatabase(
+		("childCodes", "$contains:ABC", [1]),
+		("childCodes", "$contains:ABC,Def", [1]),
+		("childCodes", "$not:$contains:ABC", [2, 3, 4]),
+		("distinctCodes", "$contains:ABC", [1])
+	);
+
+	[Theory]
+	[MemberData(nameof(CollationCases))]
+	public Task Contains_over_a_projection_follows_the_collation_of_the_column(ShapeLeg leg, (string Field, string Criterion, int[] Ids) expected) { return Selects(leg, expected); }
+
+	private sealed class ShapeCodes {
+
+		public int Id { get; init; }
+
+		public IEnumerable<string> Codes { get; init; } = [];
+
+	}
+
+	/// <summary>The selector only names the collection here; the projection behind it is the caller's own.</summary>
+	[Theory]
+	[InlineData(ShapeLeg.Sqlite, "$contains:ABC", new[] { 1 })]
+	[InlineData(ShapeLeg.Sqlite, "$not:$contains:ABC", new[] { 2, 3, 4 })]
+	[InlineData(ShapeLeg.PostgreSql, "$contains:ABC", new[] { 1 })]
+	[InlineData(ShapeLeg.PostgreSql, "$not:$contains:ABC", new[] { 2, 3, 4 })]
+	public async Task Contains_over_a_member_of_the_callers_projection_follows_the_collation_too(ShapeLeg leg, string criterion, int[] ids) {
+
+		var config = PaginateConfig<ShapeCodes>.Create(b => b
+			.WithLimits(50, 50)
+			.WithTieBreaker(d => d.Id)
+			.Filterable("codes", d => d.Codes, PaginateFilterOperator.Contains)
+		);
+
+		await using var context = fixture.CreateContext(leg);
+		var projected = context.Shapes.Select(s => new ShapeCodes { Id = s.Id, Codes = s.Children.Select(c => c.Code) });
+		var matched = projected.ApplyPaginateFilters(Query.Filter("codes", criterion), config).Query;
+
+		Assert.Equal(ids, await matched.Select(d => d.Id).Order().ToArrayAsync(TestContext.Current.CancellationToken));
+
+	}
+
 	/// <summary>
-	///     Lists of 1,500 values. As one predicate per value the list was
-	///     deeper than the 1,000 levels SQLite accepts, and the request failed instead of answering.
+	///     Lists of 900 values. Every value is a condition of its own, and SQLite counts each as one of the 1,000 levels
+	///     it accepts in a statement, so this is close to the longest list every leg answers.
 	/// </summary>
 	[Theory]
 	[MemberData(nameof(LongLists))]
-	public Task Contains_takes_a_list_of_any_length(ShapeLeg leg, (string Field, string Criterion, int[] Ids) expected) { return Selects(leg, expected); }
+	public Task Contains_takes_a_list_of_900_values(ShapeLeg leg, (string Field, string Criterion, int[] Ids) expected) { return Selects(leg, expected); }
 
 	public static MatrixTheoryData<ShapeLeg, (string Field, string Criterion, int[] Ids)> LongLists {
 		get {
-			string numbers = string.Join(',', Enumerable.Range(1, 1_500));
-			string times = string.Join(',', Enumerable.Range(1, 1_500).Select(second => TimeOnly.MinValue.Add(TimeSpan.FromSeconds(second)).ToString("HH:mm:ss")));
+
+			string numbers = string.Join(',', Enumerable.Range(1, 900));
+			string times = string.Join(',', Enumerable.Range(1, 900).Select(second => TimeOnly.MinValue.Add(TimeSpan.FromSeconds(second)).ToString("HH:mm:ss")));
 
 			return ValueShapeFixture.OnEveryLeg(
 				("numbers", "$contains:" + numbers, []),
 				("numbers", "$not:$contains:" + numbers, [1, 2, 3, 4]),
-				("numbers", "$contains:" + string.Join(',', Enumerable.Repeat("2,3", 750)), [1, 3]),
-				("childTimes", "$not:$contains:" + times, [1, 2, 3, 4])
+				("numbers", "$contains:" + string.Join(',', Enumerable.Repeat("2,3", 450)), [1, 3]),
+				("childTimes", "$not:$contains:" + times, [1, 2, 3, 4]),
+				("childNames", "$not:$contains:" + numbers, [1, 2, 3, 4]),
+				("childNames", "$contains:" + string.Join(',', Enumerable.Repeat("ann,bob", 450)), [1])
 			);
+
 		}
 	}
 
 	[Theory]
-	[InlineData(ShapeLeg.Sqlite, "json_each(@")]
-	[InlineData(ShapeLeg.PostgreSql, "<@ ")]
-	public void Contains_sends_its_list_as_one_parameter(ShapeLeg leg, string expansion) {
+	[InlineData(ShapeLeg.Sqlite, "numbers", "2,3", "@p IN (", "AND @p1 IN (")]
+	[InlineData(ShapeLeg.Sqlite, "childNames", "ann,bob", "@p IN (", "AND @p1 IN (")]
+	[InlineData(ShapeLeg.PostgreSql, "numbers", "2,3", "@p = ANY (", "AND @p1 = ANY (")]
+	[InlineData(ShapeLeg.PostgreSql, "childNames", "ann,bob", "@p IN (", "AND @p1 IN (")]
+	public void Contains_sends_each_value_as_a_condition_with_a_parameter_of_its_own(ShapeLeg leg, string field, string values, string first, string second) {
+		string sql = fixture.Statement(leg, Config, Query.Filter(field, "$contains:" + values));
 
-		string three = Statement(3);
+		Assert.Contains(first, sql, StringComparison.Ordinal);
+		Assert.Contains(second, sql, StringComparison.Ordinal);
+		Assert.Equal(2, sql.Count(character => character == '@'));
+	}
 
-		Assert.Contains(expansion, three, StringComparison.Ordinal);
-		Assert.Equal(three, Statement(30));
-		Assert.Equal(three, Statement(100));
+	/// <summary>A class that overrides <see cref="object.Equals(object)" /> and declares no <c>==</c>.</summary>
+	private sealed class Mark(string text) {
 
-		string Statement(int count) { return fixture.Statement(leg, Config, Query.Filter("numbers", "$contains:" + string.Join(',', Enumerable.Range(1, count)))); }
+		private readonly string _text = text;
 
+		public override bool Equals(object? obj) { return obj is Mark mark && mark._text == _text; }
+
+		public override int GetHashCode() { return _text.GetHashCode(StringComparison.Ordinal); }
+
+	}
+
+	private sealed record Marked(int Id, List<Mark> Marks);
+
+	// In memory == on such a class compares references, so no parsed value would ever be found.
+	[Fact]
+	public void Contains_over_a_projection_in_memory_matches_by_equals() {
+		PaginateTypeSupport.RegisterValueParser(typeof(Mark), value => new Mark(value));
+		var config = PaginateConfig<Marked>.Create(b => b
+			.WithLimits(50, 50)
+			.WithTieBreaker(m => m.Id)
+			.Filterable("marks", m => m.Marks.Select(mark => mark), PaginateFilterOperator.Contains)
+		);
+		List<Marked> rows = [new(1, [new Mark("a")]), new(2, [new Mark("b")])];
+
+		var matched = rows.AsQueryable().ApplyPaginateFilters(Query.Filter("marks", "$contains:a"), config).Query;
+
+		Assert.Equal([1], matched.Select(m => m.Id));
 	}
 
 	#endregion
@@ -147,12 +265,16 @@ public sealed class ValueShapeTests(ValueShapeFixture fixture) : IClassFixture<V
 		("childTime", "$not:$in:10:30:00", [1, 3]),
 		("storedTime", "$in:10:30:00", [1, 2]),
 		("storedTime", "$in:12:00:00.5", [1, 3]),
-		("maybeStoredTime", "$in:10:30:00", [1])
+		("maybeStoredTime", "$in:10:30:00", [1]),
+		("castStoredTime", "$in:10:30:00", [1]),
+		("liftedStoredTime", "$in:10:30:00", [1, 2]),
+		("liftedAt", "$in:10:30:00", [1])
 	);
 
 	/// <summary>
-	///     Whole seconds and fractions are both here because only the first kind ever failed: SQLite holds
-	///     <c>10:30:00</c> in the column, and the list it was compared with held <c>10:30:00.0000000</c>.
+	///     SQLite holds a <see cref="TimeOnly" /> on a whole second as <c>10:30:00</c> in the column, and the list it
+	///     was compared with held <c>10:30:00.0000000</c>. One with a fraction reads the same in both. A
+	///     <see cref="TimeSpan" /> of one hour is <c>01:00:00</c> in the column and <c>1:00:00</c> in the list.
 	/// </summary>
 	[Theory]
 	[MemberData(nameof(InCases))]
@@ -241,12 +363,16 @@ public sealed class ValueShapeTests(ValueShapeFixture fixture) : IClassFixture<V
 
 	// EF Core's in-memory provider is not referenced here; a model no provider initialized has the same shape, an entity
 	// query root with no relational annotation.
+	private static EntityQueryRootExpression BareRoot() {
+		var builder = new ModelBuilder();
+		builder.Entity<ValueShape>();
+		return new EntityQueryRootExpression(builder.FinalizeModel().FindEntityType(typeof(ValueShape))!);
+	}
+
 	[Fact]
 	public void Only_an_entity_root_without_a_relational_model_counts_as_non_relational() {
 
-		var builder = new ModelBuilder();
-		builder.Entity<ValueShapeChild>();
-		var bare = new EntityQueryRootExpression(builder.FinalizeModel().FindEntityType(typeof(ValueShapeChild))!);
+		var bare = BareRoot();
 
 		using var context = fixture.CreateContext(ShapeLeg.Sqlite);
 
@@ -254,6 +380,37 @@ public sealed class ValueShapeTests(ValueShapeFixture fixture) : IClassFixture<V
 		Assert.False(PaginateQueryableExtensions.IsNonRelational(context.Shapes.Where(s => s.Id > 0).OrderBy(s => s.Id).Expression));
 		Assert.False(PaginateQueryableExtensions.IsNonRelational(new List<int>().AsQueryable().Expression));
 
+	}
+
+	/// <summary>
+	///     The database form is offset zero, for a provider that refuses any other. A provider that compares with
+	///     NodaTime's own equality needs the offset the caller sent.
+	/// </summary>
+	[Theory]
+	[InlineData(false, "2026-08-02T08:00:00Z")]
+	[InlineData(true, "2026-08-02T10:00:00+02")]
+	public void An_offset_date_time_is_moved_to_offset_zero_for_a_relational_provider_only(bool nonRelational, string value) {
+
+		var field = new PaginateScalarFilterField<ValueShape, OffsetDateTime>("planned", s => s.Planned, typeof(OffsetDateTime), new HashSet<PaginateFilterOperator> { PaginateFilterOperator.Eq });
+
+		var predicate = field.BuildExpression(
+			Expression.Parameter(typeof(ValueShape), "s"),
+			new PaginateFilterCriterion(PaginateFilterOperator.Eq, "2026-08-02T10:00:00+02:00", false, PaginateFilterConnector.And),
+			new PaginateExpressionContext(true, false, PaginateLikeDefaults.Strategy, 1, 256, nonRelational),
+			20
+		);
+
+		Assert.Contains(value, predicate.ToString(), StringComparison.Ordinal);
+
+	}
+
+	// Composed and read, not run: the provider that would execute it is still SQLite's.
+	[Fact]
+	public void A_query_on_such_a_root_is_composed_for_a_provider_that_is_not_relational() {
+		using var context = fixture.CreateContext(ShapeLeg.Sqlite);
+		var bare = context.Shapes.AsQueryable().Provider.CreateQuery<ValueShape>(BareRoot());
+
+		Assert.Contains("2026-08-02T10:00:00+02", bare.ApplyPaginateFilters(Query.Filter("planned", "$eq:2026-08-02T10:00:00+02:00"), Config).Query.Expression.ToString(), StringComparison.Ordinal);
 	}
 
 	#endregion

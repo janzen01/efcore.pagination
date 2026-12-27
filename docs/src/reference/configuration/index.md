@@ -99,13 +99,18 @@ defaults below:
 .WithGuards(maxFilterValues: 500)     // large $in lists on this resource, everything else default
 ```
 
-::: warning Up to `11.0.0`, `MaxFilterValues` was also an expression-tree depth
-A value list no longer deepens the expression, whatever its length: `$in` and `$contains` on a collection hand
-the provider one flat list. What still adds a level each is a **criterion**, which `MaxFilterConditions` bounds.
+::: warning `$contains` on a collection is one condition per value
+Every value listed for `$contains` on a collection field is an `AND`-ed condition of its own. SQLite accepts 1 000
+levels in one statement and counts one for each of them, added up over the criteria that are `AND`-ed; criteria joined
+with `$or:` do not add up. 20 `AND`-ed criteria of 100 values each, which the defaults permit, are therefore a `500`
+there:
+`SQLite Error 1: 'Expression tree is too large (maximum depth 1000)'`. Where SQLite serves such a field, lower
+`maxFilterValues` or `maxFilterConditions` until the two multiplied stay below 1 000, with some room for the other
+conditions of the statement.
 
-In `11.0.0` and earlier, `$contains` on a collection field folded one predicate per value into a left-leaning
-`AND` chain, so this guard's value **was** the depth of the tree the provider was handed. Measured on those
-versions, one value count per process:
+Up to `11.0.0` the same list was also that deep in the expression tree, because the conditions were folded into a
+left-leaning `AND` chain, and a long one could overflow the stack. Measured on those versions, one value count per
+process:
 
 | `maxFilterValues` | SQLite | LINQ-to-Objects |
 |---:|---|---|
@@ -114,8 +119,7 @@ versions, one value count per process:
 | 10 000 | — | **`StackOverflowException` while compiling the expression, which kills the process** |
 
 The second one cannot be caught: .NET terminates on a stack overflow by design, so no handler, middleware or
-`try` block sees it. On those versions, keep the value within a few hundred — and count the criteria in, because
-their chains add up: 20 criteria of 100 values each, which is what the defaults permit, already failed on SQLite.
+`try` block sees it. On those versions, keep this guard within a few hundred.
 :::
 
 What each one actually counts is where the surprises live:

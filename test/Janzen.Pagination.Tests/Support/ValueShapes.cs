@@ -15,11 +15,24 @@ public struct Grade {
 
 }
 
+/// <summary>Another struct without <c>op_Equality</c>, for the parser <c>ValueShapeTests</c> registers.</summary>
+public struct Tally {
+
+	public int Count { get; set; }
+
+}
+
+/// <summary>A type of the application's own, kept in a column as the time inside it.</summary>
+public readonly record struct Slot(TimeOnly Start);
+
+/// <summary>The same around a <see cref="float" />.</summary>
+public readonly record struct Load(float Kilograms);
+
 /// <summary>
 ///     The value and collection shapes <see cref="Product" /> has no column for. The two times that carry a
-///     fraction of a second and the many that do not are both load-bearing: EF Core's SQLite provider writes the
-///     second kind differently into a column and into JSON. So are the numbers of the first child, each of which
-///     SQLite reads out of JSON as something other than what the column holds.
+///     fraction of a second and the many that do not are both load-bearing: EF Core's SQLite provider writes a
+///     <see cref="TimeOnly" /> of the second kind differently into a column and into JSON. So are the numbers of the
+///     first child, each of which SQLite reads out of JSON as something other than what the column holds.
 /// </summary>
 public sealed class ValueShape {
 
@@ -65,6 +78,11 @@ public sealed class ValueShapeChild {
 
 	public string Name { get; set; } = "";
 
+	/// <summary>A column that folds case: <c>NOCASE</c> on SQLite, <c>citext</c> on PostgreSQL.</summary>
+	public string Code { get; set; } = "";
+
+	public Tally Tally { get; set; }
+
 	public TimeOnly Time { get; set; }
 
 	public string? Nick { get; set; }
@@ -74,6 +92,12 @@ public sealed class ValueShapeChild {
 	public double Ratio { get; set; }
 
 	public ulong Serial { get; set; }
+
+	public Slot Slot { get; set; }
+
+	public Slot? MaybeSlot { get; set; }
+
+	public Load Load { get; set; }
 
 	public List<string> Marks { get; set; } = [];
 
@@ -86,6 +110,7 @@ public sealed class ValueShapeDbContext(DbContextOptions<ValueShapeDbContext> op
 	protected override void OnModelCreating(ModelBuilder modelBuilder) {
 
 		var points = new ValueConverter<Grade, int>(grade => grade.Points, value => new Grade { Points = value });
+		var start = new ValueConverter<Slot, TimeOnly>(slot => slot.Start, value => new Slot(value));
 		// Into the type Npgsql writes to timestamptz, and refuses unless the offset is zero.
 		var moment = new ValueConverter<OffsetDateTime, DateTimeOffset>(value => value.ToDateTimeOffset(), value => OffsetDateTime.FromDateTimeOffset(value));
 		var utc = new ValueConverter<DateTime, DateTime>(value => DateTime.SpecifyKind(value, DateTimeKind.Unspecified), value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
@@ -94,6 +119,12 @@ public sealed class ValueShapeDbContext(DbContextOptions<ValueShapeDbContext> op
 		modelBuilder.Entity<ValueShape>().Property(shape => shape.MaybeGrade).HasConversion(points);
 		modelBuilder.Entity<ValueShape>().Property(shape => shape.Planned).HasConversion(moment);
 		modelBuilder.Entity<ValueShape>().Property(shape => shape.MaybePlanned).HasConversion(moment);
+		modelBuilder.Entity<ValueShapeChild>().Property(child => child.Slot).HasConversion(start);
+		modelBuilder.Entity<ValueShapeChild>().Property(child => child.MaybeSlot).HasConversion(start);
+		modelBuilder.Entity<ValueShapeChild>().Property(child => child.Load).HasConversion(load => load.Kilograms, value => new Load(value));
+		modelBuilder.Entity<ValueShapeChild>().Property(child => child.Tally).HasConversion(tally => tally.Count, value => new Tally { Count = value });
+		var code = modelBuilder.Entity<ValueShapeChild>().Property(child => child.Code);
+		if (Database.IsSqlite()) code.UseCollation("NOCASE");
 
 		var recorded = modelBuilder.Entity<ValueShape>().Property(shape => shape.Recorded).HasConversion(utc);
 		var maybeRecorded = modelBuilder.Entity<ValueShape>().Property(shape => shape.MaybeRecorded).HasConversion(utc);
@@ -101,6 +132,8 @@ public sealed class ValueShapeDbContext(DbContextOptions<ValueShapeDbContext> op
 
 		if (!Database.IsNpgsql()) return;
 
+		modelBuilder.HasPostgresExtension("citext");
+		code.HasColumnType("citext");
 		recorded.HasColumnType("timestamp without time zone");
 		maybeRecorded.HasColumnType("timestamp without time zone");
 		zoned.HasColumnType("timestamp with time zone");
@@ -174,15 +207,15 @@ public sealed class ValueShapeFixture : IAsyncLifetime {
 				Numbers = [1, 2, 3], Labels = ["a", "b"], Grade = new Grade { Points = 10 }, MaybeGrade = new Grade { Points = 10 },
 				Planned = eight, MaybePlanned = eight, Recorded = ten, MaybeRecorded = ten, Zoned = ten,
 				Children = [
-					new ValueShapeChild { Id = 1, Name = "ann", Nick = "ann", Time = whole, Weight = 0.1f, Ratio = ratio, Serial = ulong.MaxValue, Marks = ["x", "y"] },
-					new ValueShapeChild { Id = 2, Name = "bob", Time = fraction, Weight = 0.5f, Marks = ["x"] }
+					new ValueShapeChild { Id = 1, Name = "ann", Code = "abc", Tally = new Tally { Count = 1 }, Nick = "ann", Time = whole, Weight = 0.1f, Ratio = ratio, Serial = ulong.MaxValue, Slot = new Slot(whole), MaybeSlot = new Slot(whole), Load = new Load(0.1f), Marks = ["x", "y"] },
+					new ValueShapeChild { Id = 2, Name = "bob", Code = "def", Tally = new Tally { Count = 2 }, Time = fraction, Weight = 0.5f, Slot = new Slot(fraction), Load = new Load(0.5f), Marks = ["x"] }
 				]
 			},
 			new() {
 				Id = 2, At = fraction, MaybeAt = fraction, Length = TimeSpan.FromMilliseconds(5_400_250), StoredTimes = [whole],
 				Numbers = [1], Labels = ["a"], Grade = new Grade { Points = 20 }, MaybeGrade = new Grade { Points = 20 },
 				Planned = nine, MaybePlanned = eight, Recorded = ten.AddHours(1), MaybeRecorded = ten, Zoned = ten.AddHours(1),
-				Children = [new ValueShapeChild { Id = 3, Name = "ann", Nick = "ann", Time = whole, Weight = 0.1f, Ratio = ratio, Serial = ulong.MaxValue }]
+				Children = [new ValueShapeChild { Id = 3, Name = "ann", Code = "ghi", Tally = new Tally { Count = 1 }, Nick = "ann", Time = whole, Weight = 0.1f, Ratio = ratio, Serial = ulong.MaxValue, Slot = new Slot(whole), Load = new Load(0.1f) }]
 			},
 			new() {
 				Id = 3, At = new TimeOnly(23, 59, 59), MaybeAt = whole, Length = TimeSpan.FromHours(2), StoredTimes = [fraction],

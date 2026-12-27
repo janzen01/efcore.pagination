@@ -211,7 +211,7 @@ write each rejection to the log, under the category `Janzen.Pagination.AspNetCor
 
 | Level | When | What it holds |
 |-------|------|---------------|
-| `Warning` | the `code` is `ValueTypeNotSupported`: a field is declared filterable, but nothing can parse its type | the message, which names the configured field |
+| `Warning` | the `code` is `ValueTypeNotSupported`: a field is declared filterable, but no registered or built-in parser accepts the type the operator needs | the message, which names the configured field |
 | `Debug` | every other rejection | the `code` and the exception, with its inner exception where there is one |
 
 The warning is a mistake in the server's configuration, not in the request: no value sent with that operator can

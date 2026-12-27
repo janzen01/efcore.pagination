@@ -347,26 +347,23 @@ pattern behavior on, and even there the ASCII-only limit above applies.
 
 #### `$contains` on a collection — set containment
 
-On a collection field, `$contains` means the collection holds **all** the listed values. The list arrives as a
-single parameter, as it does for `$in`, and the predicate asks that no listed value is missing. A few value types
-projected from a navigation send one parameter per value instead; which ones, and why, is in
-[Performance](/recipes/performance/#index-what-you-exposed-not-what-you-query).
+On a collection field, `$contains` means the collection holds **all** the listed values, so each value becomes
+its own `AND`-ed predicate:
+
+```http
+?filter.tags=$contains:red
+```
+```sql
+WHERE @p IN (SELECT "t"."value" FROM json_each("p"."Tags") AS "t")
+```
 
 ```http
 ?filter.tags=$contains:red,small
 ```
 ```sql
-WHERE NOT EXISTS (
-    SELECT 1
-    FROM json_each(@p) AS "p0"
-    WHERE "p0"."value" NOT IN (
-        SELECT "t"."value"
-        FROM json_each("p"."Tags") AS "t"
-    ) OR "p0"."value" IS NULL)
+WHERE @p  IN (SELECT "t"."value"  FROM json_each("p"."Tags") AS "t")
+  AND @p1 IN (SELECT "t0"."value" FROM json_each("p"."Tags") AS "t0")
 ```
-
-That is SQLite. On a PostgreSQL array column the same request is `@p <@ p."Tags"`; what an index can do with
-either form is in [Performance](/recipes/performance/#index-what-you-exposed-not-what-you-query).
 
 An empty list is `400 Filter 'x' requires at least one '$contains' value.`, and `$contains` on a scalar
 non-string field is `400 Filter 'x' supports '$contains' only for string or collection fields.`

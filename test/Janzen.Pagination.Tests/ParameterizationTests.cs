@@ -56,12 +56,12 @@ public sealed class ParameterizationTests(SqliteFixture fixture) : IClassFixture
 	}
 
 	[Fact]
-	public void A_contains_filter_on_a_collection_expands_one_parameter() {
+	public void A_contains_filter_on_a_collection_sends_one_parameter_per_value() {
 		string sql = StatementFor(Query.Filter("tags", "$contains:red,small"));
 
-		Assert.Contains("json_each(@", sql, StringComparison.Ordinal);
+		Assert.Equal(2, sql.Count(character => character == '@'));
 		Assert.DoesNotContain("'red'", sql, StringComparison.Ordinal);
-		Assert.Equal(1, sql.Count(character => character == '@'));
+		Assert.DoesNotContain("'small'", sql, StringComparison.Ordinal);
 	}
 
 	[Theory]

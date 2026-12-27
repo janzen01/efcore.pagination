@@ -774,7 +774,8 @@ needs, in order — most of them are guarded, and the guard fires *after* the ta
    stale suppressions hide the next accidental break behind the same target. An `-rc.N` is not a baseline.
    **The baseline is always the line's own last stable release.** A new line has none until its first stable
    release, and nothing is compared until then. The older line's releases are no substitute: they hold only the
-   older framework, so package validation against one compares nothing and stays green.
+   older framework, so package validation against one compares no API and reports only the dropped framework
+   (`PKV006`), and with that entry suppressed it stays green.
    **While two lines are live, check by hand after every release of the older line** that `master` lacks nothing
    it shipped. On `master`, with the new tag in place of `v10.1.3`, this prints each line of that tag's
    `PublicAPI.Shipped.txt` files that is in neither `Shipped` nor `Unshipped` here, so it should print nothing:

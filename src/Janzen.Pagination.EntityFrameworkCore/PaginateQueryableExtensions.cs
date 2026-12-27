@@ -310,12 +310,10 @@ public static class PaginateQueryableExtensions {
 	// Only a relational provider annotates its model with "Relational:" names, and the model is reached through the
 	// query root. A query without an entity root (SqlQuery) exists on relational providers only.
 	internal static bool IsNonRelational(Expression expression) {
-
 		while (expression is MethodCallExpression { Arguments: [var source, ..] }) expression = source;
 
 		return expression is EntityQueryRootExpression root
 			&& !root.EntityType.Model.GetRuntimeAnnotations().Any(annotation => annotation.Name.StartsWith("Relational:", StringComparison.Ordinal));
-
 	}
 
 	[RequiresUnreferencedCode(AotIncompatibleMessage)]

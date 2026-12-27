@@ -44,9 +44,6 @@ internal abstract class PaginateFilterField(
 
 	private readonly static MethodInfo ObjectEqualsMethod = typeof(object).GetMethod(nameof(Equals), [typeof(object)])!;
 
-	private readonly static MethodInfo EnumerableAllMethod =
-		PaginateExpressionUtils.GetMethodByParameterCount(typeof(Enumerable).GetMethods(), nameof(Enumerable.All), 2);
-
 	// The range branch below is reached for exactly two types, so these are two process constants rather than a
 	// per-criterion name lookup.
 	private readonly static MethodInfo StringCompareToMethod = typeof(string).GetMethod(nameof(IComparable.CompareTo), [typeof(string)])!;
@@ -193,46 +190,22 @@ internal abstract class PaginateFilterField(
 
 		var valueType = valueExpression.Type;
 		var containsMethod = EnumerableContainsMethod.MakeGenericMethod(valueType);
+		Expression valuesExpression;
 
-		// A bare parameter is the element of a stored collection itself (FilterableMany over p.Times, t => t), or its
-		// Value where the elements are nullable, and SQLite reads both out of JSON. Everything else is taken for a
-		// column.
-		var source = valueExpression is MemberExpression { Expression: { } owner } && owner.Type.GetNullableUnderlyingType() is not null ? owner : valueExpression;
-		bool perValue = source is not ParameterExpression && IsTime(valueType.GetNullableUnderlyingType() ?? valueType);
+		// A time compared with a column takes one parameter per value. EF Core writes a scalar parameter the way it writes
+		// the column, but on SQLite the JSON of a collection parameter can hold another text: 10:30:00.0000000 for a
+		// TimeOnly the column holds as 10:30:00, 1:00:00 for a TimeSpan it holds as 01:00:00. A bare parameter is the
+		// element of a stored collection itself (FilterableMany over p.Times, t => t), which SQLite reads out of JSON, as
+		// it does the Value or a cast of one. Everything else is taken for a column.
+		if (context.UseDatabaseFunctions && IsTime(valueType.GetNullableUnderlyingType() ?? valueType) && Unwrap(valueExpression) is not ParameterExpression) {
+			valuesExpression = Expression.NewArrayInit(valueType, values.Select(item => ConvertValue(item, valueType, context)));
+		} else {
+			var converted = Array.CreateInstance(valueType, values.Length);
+			for (int i = 0; i < values.Length; i++) converted.SetValue(ConvertRawValue(values[i], valueType, context), i);
+			valuesExpression = ToConstant(converted, converted.GetType(), context);
+		}
 
-		return Expression.Call(containsMethod, BuildValueList(values, valueType, perValue, context), valueExpression);
-
-	}
-
-	/// <summary>
-	///     Converts the values of a list criterion into the one collection the predicate is built over: a constant
-	///     array, sent to a database as a single parameter, so the statement does not depend on how many values the
-	///     caller listed.
-	/// <para>
-	///     <paramref name="perValue" /> asks for one parameter per value instead, for a column whose values EF Core's
-	///     SQLite provider writes differently into the JSON of a collection parameter. A scalar parameter is written
-	///     the way the column is. A whole-second <see cref="TimeOnly" /> or <see cref="TimeSpan" /> is
-	///     <c>10:30:00</c> in the column and <c>10:30:00.0000000</c> in the JSON; a <see cref="float" /> gains digits
-	///     when the column widens it; a <see cref="double" /> between 2^53 and 1e17 can be written as a different
-	///     integer; and a <see cref="ulong" /> above <see cref="long.MaxValue" /> is read back as a floating-point
-	///     number. <c>$contains</c> asks for all of these. <c>$in</c> asks for the two time types, and still compares
-	///     the other three through JSON.
-	/// </para>
-	/// <para>
-	///     The callers decide from the selector, not the model, so some shapes are beyond them: a type converted to one
-	///     of these has the same problem, a member of an owned or complex type mapped to JSON is not a column, and
-	///     neither is a value computed from a stored collection.
-	/// </para>
-	/// </summary>
-	private Expression BuildValueList(string[] values, Type elementType, bool perValue, PaginateExpressionContext context) {
-
-		if (context.UseDatabaseFunctions && perValue) return Expression.NewArrayInit(elementType, values.Select(value => ConvertValue(value, elementType, context)));
-
-		var converted = Array.CreateInstance(elementType, values.Length);
-
-		for (int i = 0; i < values.Length; i++) converted.SetValue(ConvertRawValue(values[i], elementType, context), i);
-
-		return ToConstant(converted, converted.GetType(), context);
+		return Expression.Call(containsMethod, valuesExpression, valueExpression);
 
 	}
 
@@ -333,20 +306,13 @@ internal abstract class PaginateFilterField(
 			? valueExpression
 			: Expression.Convert(valueExpression, enumerableType);
 
-		// A projection over a navigation (p.Children.Select(c => c.Time)) reads a column of the joined table. SQLite
-		// keeps a stored collection as JSON, so there the single parameter is the form that compares equal.
-		bool projected = valueExpression is MethodCallExpression call && (call.Method.DeclaringType == typeof(Enumerable) || call.Method.DeclaringType == typeof(Queryable));
-		var core = elementType.GetNullableUnderlyingType() ?? elementType;
-		bool perValue = projected && (IsTime(core) || core == typeof(float) || core == typeof(double) || core == typeof(ulong));
-		var item = Expression.Parameter(elementType, "value");
+		var containsMethod = EnumerableContainsMethod.MakeGenericMethod(elementType);
 
-		// Every listed value has to be in the collection. One All(...) rather than a chain of AND-ed predicates,
-		// because a chain nests one level deeper per value and a long list runs into the depth a provider accepts.
-		Expression all = Expression.Call(
-			EnumerableAllMethod.MakeGenericMethod(elementType),
-			BuildValueList(values, elementType, perValue, context),
-			Expression.Lambda(Expression.Call(EnumerableContainsMethod.MakeGenericMethod(elementType), collectionExpression, item), item)
-		);
+		// Joined as a balanced tree, because a chain nests one level deeper per value and a long list then overflows the stack.
+		var predicates = values.Select(item => (Expression)Expression.Call(containsMethod, collectionExpression, ConvertValue(item, elementType, context))).ToArray();
+		while (predicates.Length > 1) predicates = [.. predicates.Chunk(2).Select(pair => pair.Length == 1 ? pair[0] : Expression.AndAlso(pair[0], pair[1]))];
+
+		var all = predicates[0];
 
 		if (!valueExpression.Type.IsValueType || valueExpression.Type.GetNullableUnderlyingType() is not null) {
 			all = Expression.AndAlso(
@@ -434,6 +400,15 @@ internal abstract class PaginateFilterField(
 		string[] values = value.Split(',', StringSplitOptions.RemoveEmptyEntries);
 
 		return values.Length > maxFilterValues ? throw new PaginateQueryException($"Filter '{Name}' accepts at most {maxFilterValues} values.") { Code = PaginateQueryError.TooManyFilterValues } : values;
+	}
+
+	/// <summary>The expression below any casts and any <c>Value</c> of a nullable, in whichever order they are nested.</summary>
+	private static Expression Unwrap(Expression expression) {
+		return expression switch {
+			UnaryExpression { NodeType: System.Linq.Expressions.ExpressionType.Convert } cast => Unwrap(cast.Operand),
+			MemberExpression { Member.Name: "Value", Expression: { } owner } when owner.Type.GetNullableUnderlyingType() is not null => Unwrap(owner),
+			_ => expression
+		};
 	}
 
 	private static bool IsTime(Type type) { return type == typeof(TimeOnly) || type == typeof(TimeSpan); }
