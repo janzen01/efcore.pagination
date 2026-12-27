@@ -31,6 +31,91 @@ public sealed class GuardTests(SqliteFixture fixture) : IClassFixture<SqliteFixt
 		Assert.Equal("Filter 'id' accepts at most 2 values.", await Rejects(Query.Filter("id", "$in:1,2,3"), WithGuards(maxFilterValues: 2)));
 	}
 
+	// --- $contains over collections, counted together ----------------------------------------------------
+
+	private static PaginateConfig<Product> WithContainsLimit(PaginateContainsLimit? limit) {
+		return PaginateConfig<Product>.Create(b => {
+			b.WithLimits(50, 50)
+				.WithGuards(maxFilterValues: 3)
+				.WithTieBreaker(p => p.Id)
+				.Filterable("tags", p => p.Tags, PaginateFilterOperator.Contains)
+				.Filterable("labels", p => p.Tags, PaginateFilterOperator.Contains)
+				.Filterable("name", p => p.Name, PaginateFilterOperator.Contains)
+				.Filterable("rank", p => p.Rank, PaginateFilterOperator.In);
+			if (limit is { } value) b.WithContainsLimit(value);
+		});
+	}
+
+	private static PaginateQuery Filters(params (string Field, string[] Criteria)[] filters) {
+		return new PaginateQuery { Filters = filters.ToDictionary(filter => filter.Field, IReadOnlyList<string> (filter) => filter.Criteria) };
+	}
+
+	private const string TooManyContainsValues = "Too many '$contains' values; at most 3 are allowed in one request.";
+
+	[Fact]
+	public async Task Contains_values_are_added_up_over_criteria_and_fields() {
+
+		var config = WithContainsLimit(null);
+
+		Assert.Equal(TooManyContainsValues, await Rejects(Query.Filter("tags", "$contains:a,b", "$contains:c,d"), config));
+		Assert.Equal(TooManyContainsValues, await Rejects(Query.Filter("tags", "$contains:a,b", "$or:$not:$contains:c,d"), config));
+		Assert.Equal(TooManyContainsValues, await Rejects(Filters(("tags", ["$contains:a,b"]), ("labels", ["$contains:c,d"])), config));
+
+		// One list that is too long on its own is still reported by its field.
+		Assert.Equal("Filter 'tags' accepts at most 3 values.", await Rejects(Query.Filter("tags", "$contains:a,b,c,d"), config));
+
+	}
+
+	[Fact]
+	public async Task Only_contains_on_a_collection_is_added_up() {
+
+		await using var context = fixture.CreateContext();
+
+		// Three values on the collections, which is the limit; the others are counted per criterion.
+		var request = Filters(
+			("tags", ["$contains:red", "$contains:small"]),
+			("labels", ["$contains:red"]),
+			("name", ["$contains:e", "$or:$contains:i", "$or:$contains:o"]),
+			("rank", ["$in:10,20,30", "$or:$in:40,50,60"])
+		);
+
+		Assertions.HasIds(await SqliteFixture.Products(context).PageAsync<ProductDto>(request, WithContainsLimit(PaginateContainsLimit.PerRequest)), 1);
+
+	}
+
+	[Fact]
+	public async Task Contains_can_be_counted_per_criterion_instead() {
+
+		await using var context = fixture.CreateContext();
+		var config = WithContainsLimit(PaginateContainsLimit.PerCriterion);
+
+		Assertions.HasIds(await SqliteFixture.Products(context).PageAsync<ProductDto>(Query.Filter("tags", "$contains:red,small", "$contains:small,red"), config), 1);
+		Assert.Equal("Filter 'tags' accepts at most 3 values.", await Rejects(Query.Filter("tags", "$contains:a,b,c,d"), config));
+
+	}
+
+	[Fact]
+	public async Task Contains_can_be_left_uncounted_while_other_lists_stay_bounded() {
+
+		await using var context = fixture.CreateContext();
+		var config = WithContainsLimit(PaginateContainsLimit.None);
+
+		Assertions.HasIds(await SqliteFixture.Products(context).PageAsync<ProductDto>(Query.Filter("tags", "$contains:red,small,red,small", "$contains:red"), config), 1);
+		Assert.Equal("Filter 'rank' accepts at most 3 values.", await Rejects(Query.Filter("rank", "$in:1,2,3,4"), config));
+
+	}
+
+	/// <summary>What the defaults used to allow and SQLite answers with "Expression tree is too large".</summary>
+	[Fact]
+	public async Task The_defaults_refuse_what_sqlite_cannot_run() {
+
+		var config = PaginateConfig<Product>.Create(b => b.WithLimits(50, 50).WithTieBreaker(p => p.Id).Filterable("tags", p => p.Tags, PaginateFilterOperator.Contains));
+		string[] criteria = [.. Enumerable.Repeat("$contains:" + string.Join(',', Enumerable.Range(1, 100)), 20)];
+
+		Assert.Equal("Too many '$contains' values; at most 100 are allowed in one request.", await Rejects(Query.Filter("tags", criteria), config));
+
+	}
+
 	[Fact]
 	public async Task Too_many_filter_conditions_is_rejected() {
 		Assert.Equal(
@@ -69,6 +154,7 @@ public sealed class GuardTests(SqliteFixture fixture) : IClassFixture<SqliteFixt
 		var config = TestData.Config;
 
 		Assert.Equal(100, config.MaxFilterValues);
+		Assert.Equal(PaginateContainsLimit.PerRequest, config.ContainsLimit);
 		Assert.Equal(20, config.MaxFilterConditions);
 		Assert.Equal(5, config.MaxSortFields);
 		Assert.Equal(256, config.MaxSearchLength);

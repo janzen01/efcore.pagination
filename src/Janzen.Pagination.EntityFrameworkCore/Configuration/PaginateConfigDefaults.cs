@@ -1,3 +1,5 @@
+using Janzen.Pagination.EntityFrameworkCore.Model;
+
 namespace Janzen.Pagination.EntityFrameworkCore.Configuration;
 
 /// <summary>
@@ -46,6 +48,9 @@ public sealed record PaginateConfigDefaults {
 
 	/// <summary>Maximum comma-separated values in one filter list. The engine's own default is 100.</summary>
 	public int? MaxFilterValues { get; init; }
+
+	/// <summary>How <c>$contains</c> on a collection field is counted against <see cref="MaxFilterValues" />. The engine's own default is <see cref="PaginateContainsLimit.PerRequest" />.</summary>
+	public PaginateContainsLimit? ContainsLimit { get; init; }
 
 	/// <summary>Maximum filter criteria in one request, counted across every field. The engine's own default is 20.</summary>
 	public int? MaxFilterConditions { get; init; }
