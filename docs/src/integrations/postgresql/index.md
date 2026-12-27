@@ -91,7 +91,8 @@ value, so a search for `100%` matches the literal text rather than everything:
 becomes the pattern `%100\%%` — the caller's `%` is escaped into a literal, the surrounding two are the
 engine's. A caller therefore cannot smuggle a wildcard through a search box and turn an indexed prefix match
 into a full scan. `[` is in the list for SQL Server's sake, where it opens a character range; PostgreSQL
-treats `\[` as the literal character, so escaping it costs nothing here.
+treats `\[` as the literal character, so escaping it costs nothing here. On SQL Server the engine escapes
+[a few more characters](/reference/query-string/#search-and-searchby); a query on PostgreSQL does not need them.
 
 Registering the strategy also nudges the OpenAPI examples: with PostgreSQL active, a filterable string field
 that allows `ILike` gets `$ilike:…` as its example instead of
@@ -130,7 +131,8 @@ builder.Services.AddPagination(p => p.UseLikeStrategy(new CitextLikeStrategy()))
 The pattern you are handed is **already escaped**, with `PaginateLikeDefaults.EscapeCharacter` — a single
 backslash. Whatever call you build has to declare that character as its explicit `ESCAPE` argument. Implement
 `IPaginateLikeStrategy` directly and omit it, and the escape characters stay in the pattern as literal text the
-data would have to contain: every search for a value containing `%`, `_`, `[` or `\` silently stops matching.
+data would have to contain: every search for a value containing `%`, `_`, `[` or `\` — or, on SQL Server, one of
+[the characters escaped only there](/reference/query-string/#search-and-searchby) — silently stops matching.
 The match set only narrows, never widens — nothing can be smuggled through — but it narrows on every provider
 with no default escape character, SQLite and SQL Server among them. PostgreSQL and MySQL take `\` as their
 default escape and keep working by accident, which is what makes this easy to ship and not notice. Deriving from

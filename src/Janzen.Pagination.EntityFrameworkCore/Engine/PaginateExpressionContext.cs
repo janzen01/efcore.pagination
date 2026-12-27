@@ -15,11 +15,14 @@ namespace Janzen.Pagination.EntityFrameworkCore.Engine;
 //
 // NonRelational narrows the first one, for a parsed value only: an EF Core provider with no relational column behind
 // it (the in-memory one, which compares with the type's own equality) keeps the value's in-memory form.
+//
+// MayBeSqlServer widens what a pattern escapes. It defaults to true because an unknown provider counts as SQL Server.
 internal readonly record struct PaginateExpressionContext(
 	bool UseDatabaseFunctions,
 	bool InMemory,
 	IPaginateLikeStrategy LikeStrategy,
 	int MinSearchLength,
 	int MaxSearchLength,
-	bool NonRelational = false
+	bool NonRelational = false,
+	bool MayBeSqlServer = true
 );
