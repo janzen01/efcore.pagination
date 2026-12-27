@@ -24,7 +24,8 @@ Registration is idempotent and process-wide. It adds three things:
 3. **Projection conversions** onto the BCL type a DTO holds — see the table.
 
 The package registers all three through the same public registry any application can use — see
-[Custom types](../custom-types/).
+[Custom types](../custom-types/) — with one exception, described in
+[`OffsetDateTime` on a database](#offsetdatetime-on-a-database).
 
 ## Supported types
 
@@ -54,6 +55,23 @@ PostgreSQL `interval`, what Npgsql maps `Duration` to, stores microseconds.
 `Instant` accepts an offset form because `2026-02-01T00:59:59+01:00` names exactly one instant — there is
 nothing ambiguous to refuse. A **bare date** is still a `400`: it would silently mean midnight, and which
 midnight is a question the caller has not answered.
+
+### `OffsetDateTime` on a database
+
+A filter value may carry any offset. On a relational database it is compared as the same instant in UTC:
+`$eq:2026-08-02T10:00:00+02:00` is sent as `2026-08-02T08:00:00Z`. Npgsql writes only a zero offset to `timestamptz`
+and throws for any other, so up to `11.0.0` that filter ended in a `500`. Two consequences:
+
+- **A column that keeps the offset as text** matches only a value stored in its UTC form. A row holding
+  `2026-08-02T10:00:00+02:00` is not found, not even by a filter with that same text.
+- **Elsewhere the offset stays**: in memory, and on an EF Core provider that is not relational, such as its
+  in-memory one. NodaTime's own equality compares the local time and the offset, so there
+  `$eq:2026-08-02T08:00:00Z` does not match `2026-08-02T10:00:00+02:00`.
+
+This takes the core package and this one at the same version, so update both: a newer core with an older NodaTime
+package still sends the caller's offset. It is also the one registration the public registry has no call for, since
+it holds a second parser for databases. An `OffsetDateTime` parser you register after `UseNodaTime()` replaces both of
+them, and what it returns is sent as it is.
 
 ::: tip Not in the table, on purpose
 `ZonedDateTime` has no canonical text form without first deciding on a zone provider — store an `Instant` and

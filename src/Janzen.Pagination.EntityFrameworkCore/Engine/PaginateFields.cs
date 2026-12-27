@@ -230,7 +230,7 @@ internal abstract class PaginateFilterField(
 
 		var converted = Array.CreateInstance(elementType, values.Length);
 
-		for (int i = 0; i < values.Length; i++) converted.SetValue(ConvertRawValue(values[i], elementType), i);
+		for (int i = 0; i < values.Length; i++) converted.SetValue(ConvertRawValue(values[i], elementType, context), i);
 
 		return ToConstant(converted, converted.GetType(), context);
 
@@ -284,7 +284,7 @@ internal abstract class PaginateFilterField(
 			// Compare on the underlying integral type, which is also what the column stores unless the model maps the
 			// enum to text — in which case this filter does not translate, which is exactly how it behaved before.
 			var underlying = Enum.GetUnderlyingType(Type);
-			object? ordinal = Convert.ChangeType(ConvertRawValue(value, Type), underlying, CultureInfo.InvariantCulture);
+			object? ordinal = Convert.ChangeType(ConvertRawValue(value, Type, context), underlying, CultureInfo.InvariantCulture);
 
 			compare = comparison(Expression.Convert(operand, underlying), ToConstant(ordinal, underlying, context));
 
@@ -401,7 +401,7 @@ internal abstract class PaginateFilterField(
 	///     Converts a raw string value to a constant of the target type, optionally wrapped in
 	///     <see cref="EF.Parameter{T}" /> for plan reuse.
 	/// </summary>
-	private Expression ConvertValue(string value, Type targetType, PaginateExpressionContext context) { return ToConstant(ConvertRawValue(value, targetType), targetType, context); }
+	private Expression ConvertValue(string value, Type targetType, PaginateExpressionContext context) { return ToConstant(ConvertRawValue(value, targetType, context), targetType, context); }
 
 	/// <summary>
 	///     Parses one criterion value, refusing a blank one first. A blank used to convert to <c>null</c> wherever
@@ -412,12 +412,12 @@ internal abstract class PaginateFilterField(
 	///     400. There is one spelling for "no value" now, and it is the declared one. <c>string</c> is untouched:
 	///     an empty string is a value, not an absence.
 	/// </summary>
-	private object? ConvertRawValue(string value, Type targetType) {
+	private object? ConvertRawValue(string value, Type targetType, PaginateExpressionContext context) {
 		if (targetType != typeof(string) && string.IsNullOrWhiteSpace(value)) {
 			throw new PaginateQueryException($"Filter '{Name}' requires a value; use '$null' to match rows with no value.") { Code = PaginateQueryError.ValueEmpty };
 		}
 
-		return PaginateValueConverter.Convert(value, targetType, Name);
+		return PaginateValueConverter.Convert(value, targetType, Name, context.UseDatabaseFunctions && !context.NonRelational);
 	}
 
 	/// <summary>Wraps an already-converted value as a constant of <paramref name="targetType" />, parameterized as above.</summary>

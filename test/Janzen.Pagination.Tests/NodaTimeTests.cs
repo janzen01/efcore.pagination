@@ -1,6 +1,7 @@
 using Janzen.Pagination.NodaTime;
 
 using NodaTime;
+using NodaTime.Text;
 
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -71,7 +72,7 @@ public sealed class NodaTimeTests {
 		.Filterable("day", e => e.Day, PaginateFilterOperator.Eq)
 		.Filterable("dayTime", e => e.DayTime, PaginateFilterOperator.Eq)
 		.Filterable("opensAt", e => e.OpensAt, PaginateFilterOperator.Eq)
-		.Filterable("scheduled", e => e.Scheduled, PaginateFilterOperator.Eq)
+		.Filterable("scheduled", e => e.Scheduled, PaginateFilterOperator.Eq, PaginateFilterOperator.In)
 		.Filterable("length", e => e.Length, PaginateFilterOperator.Eq)
 		.Filterable("period", e => e.Period, PaginateFilterOperator.Eq)
 	);
@@ -175,6 +176,19 @@ public sealed class NodaTimeTests {
 		Assert.Equal([2], (await FilterAsync("occurredAt", "$eq:2026-08-02T12:00:00+02:00")).Items.Select(item => item.Id));
 	}
 
+	/// <summary>
+	///     A database compares the instant, see <see cref="ValueShapeTests" />. In memory NodaTime's own equality
+	///     decides, and it compares the local time and the offset.
+	/// </summary>
+	[Theory]
+	[InlineData("$eq:2026-08-02T10:00:00+02:00", new[] { 2 })]
+	[InlineData("$in:2026-08-02T10:00:00+02:00,2026-08-03T10:00:00+02:00", new[] { 2, 3 })]
+	[InlineData("$eq:2026-08-02T08:00:00Z", new int[0])]
+	[InlineData("$in:2026-08-02T08:00:00Z", new int[0])]
+	public async Task An_offset_date_time_keeps_its_offset_in_memory(string criterion, int[] expected) {
+		Assert.Equal(expected, (await FilterAsync("scheduled", criterion)).Items.Select(item => item.Id));
+	}
+
 	[Fact]
 	public async Task An_instant_still_refuses_a_bare_date() {
 		// Accepting it would silently mean midnight; explicit day semantics are a separate feature.
@@ -239,6 +253,16 @@ public sealed class NodaTimeTests {
 		var exception = await Assert.ThrowsAsync<PaginateQueryException>(() => FilterAsync("length", "$eq:nope"));
 
 		Assert.IsType<FormatException>(exception.InnerException);
+	}
+
+	/// <summary>The other types read through a NodaTime pattern, whose failed result carries the cause.</summary>
+	[Theory]
+	[InlineData("occurredAt")]
+	[InlineData("day")]
+	public async Task A_malformed_value_keeps_the_cause_the_pattern_reports(string field) {
+		var exception = await Assert.ThrowsAsync<PaginateQueryException>(() => FilterAsync(field, "$eq:nope"));
+
+		Assert.IsType<UnparsableValueException>(exception.InnerException);
 	}
 
 	[Fact]

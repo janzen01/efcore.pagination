@@ -2,6 +2,8 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
+using NodaTime;
+
 using Npgsql;
 
 namespace Janzen.Pagination.Tests.Support;
@@ -41,6 +43,18 @@ public sealed class ValueShape {
 
 	public Grade? MaybeGrade { get; set; }
 
+	public OffsetDateTime Planned { get; set; }
+
+	public OffsetDateTime? MaybePlanned { get; set; }
+
+	/// <summary>UTC kept in <c>timestamp without time zone</c>, through the converter the PostgreSQL page shows.</summary>
+	public DateTime Recorded { get; set; }
+
+	public DateTime? MaybeRecorded { get; set; }
+
+	/// <summary>Beside the two above, a column of the type Npgsql maps a <see cref="DateTime" /> to by default.</summary>
+	public DateTime Zoned { get; set; }
+
 	public List<ValueShapeChild> Children { get; set; } = [];
 
 }
@@ -70,15 +84,32 @@ public sealed class ValueShapeDbContext(DbContextOptions<ValueShapeDbContext> op
 	public DbSet<ValueShape> Shapes => Set<ValueShape>();
 
 	protected override void OnModelCreating(ModelBuilder modelBuilder) {
+
 		var points = new ValueConverter<Grade, int>(grade => grade.Points, value => new Grade { Points = value });
+		// Into the type Npgsql writes to timestamptz, and refuses unless the offset is zero.
+		var moment = new ValueConverter<OffsetDateTime, DateTimeOffset>(value => value.ToDateTimeOffset(), value => OffsetDateTime.FromDateTimeOffset(value));
+		var utc = new ValueConverter<DateTime, DateTime>(value => DateTime.SpecifyKind(value, DateTimeKind.Unspecified), value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
 
 		modelBuilder.Entity<ValueShape>().Property(shape => shape.Grade).HasConversion(points);
 		modelBuilder.Entity<ValueShape>().Property(shape => shape.MaybeGrade).HasConversion(points);
+		modelBuilder.Entity<ValueShape>().Property(shape => shape.Planned).HasConversion(moment);
+		modelBuilder.Entity<ValueShape>().Property(shape => shape.MaybePlanned).HasConversion(moment);
+
+		var recorded = modelBuilder.Entity<ValueShape>().Property(shape => shape.Recorded).HasConversion(utc);
+		var maybeRecorded = modelBuilder.Entity<ValueShape>().Property(shape => shape.MaybeRecorded).HasConversion(utc);
+		var zoned = modelBuilder.Entity<ValueShape>().Property(shape => shape.Zoned);
+
+		if (!Database.IsNpgsql()) return;
+
+		recorded.HasColumnType("timestamp without time zone");
+		maybeRecorded.HasColumnType("timestamp without time zone");
+		zoned.HasColumnType("timestamp with time zone");
+
 	}
 
 }
 
-/// <summary>Where a request runs. The three have to answer alike.</summary>
+/// <summary>Where a request runs. The three have to answer alike, except where a value keeps its offset in memory.</summary>
 public enum ShapeLeg {
 
 	Memory,
@@ -132,12 +163,16 @@ public sealed class ValueShapeFixture : IAsyncLifetime {
 		var whole = new TimeOnly(10, 30);
 		var fraction = new TimeOnly(12, 0, 0, 500);
 		const double ratio = 5.113937389975873e16;
+		var eight = new LocalDateTime(2026, 8, 2, 8, 0).WithOffset(Offset.Zero);
+		var nine = eight.PlusHours(1);
+		var ten = new DateTime(2026, 8, 2, 10, 0, 0, DateTimeKind.Utc);
 
 		return [
 			new() {
 				Id = 1, At = whole, MaybeAt = whole, Length = TimeSpan.FromHours(1), StoredTimes = [whole, fraction],
 				MaybeStoredTimes = [whole],
 				Numbers = [1, 2, 3], Labels = ["a", "b"], Grade = new Grade { Points = 10 }, MaybeGrade = new Grade { Points = 10 },
+				Planned = eight, MaybePlanned = eight, Recorded = ten, MaybeRecorded = ten, Zoned = ten,
 				Children = [
 					new ValueShapeChild { Id = 1, Name = "ann", Nick = "ann", Time = whole, Weight = 0.1f, Ratio = ratio, Serial = ulong.MaxValue, Marks = ["x", "y"] },
 					new ValueShapeChild { Id = 2, Name = "bob", Time = fraction, Weight = 0.5f, Marks = ["x"] }
@@ -146,21 +181,27 @@ public sealed class ValueShapeFixture : IAsyncLifetime {
 			new() {
 				Id = 2, At = fraction, MaybeAt = fraction, Length = TimeSpan.FromMilliseconds(5_400_250), StoredTimes = [whole],
 				Numbers = [1], Labels = ["a"], Grade = new Grade { Points = 20 }, MaybeGrade = new Grade { Points = 20 },
+				Planned = nine, MaybePlanned = eight, Recorded = ten.AddHours(1), MaybeRecorded = ten, Zoned = ten.AddHours(1),
 				Children = [new ValueShapeChild { Id = 3, Name = "ann", Nick = "ann", Time = whole, Weight = 0.1f, Ratio = ratio, Serial = ulong.MaxValue }]
 			},
 			new() {
 				Id = 3, At = new TimeOnly(23, 59, 59), MaybeAt = whole, Length = TimeSpan.FromHours(2), StoredTimes = [fraction],
 				Numbers = [2, 3], Labels = [], Grade = new Grade { Points = 10 }, MaybeGrade = new Grade { Points = 20 },
+				// Ten in UTC, so a value written as ten at another offset must not find it.
+				Planned = eight.PlusHours(2), MaybePlanned = nine, Recorded = ten.AddHours(2), MaybeRecorded = ten.AddHours(1), Zoned = ten.AddHours(2),
 				Children = [new ValueShapeChild { Id = 4, Name = "cid", Time = fraction, Weight = 2, Marks = ["y"] }]
 			},
 			// Everything that can be empty or null is.
-			new() { Id = 4 }
+			new() { Id = 4, Recorded = ten.AddDays(-1), Zoned = ten.AddDays(-1) }
 		];
 
 	}
 
 	/// <summary>Theory rows that ask each case on each leg.</summary>
 	public static MatrixTheoryData<ShapeLeg, (string Field, string Criterion, int[] Ids)> OnEveryLeg(params (string, string, int[])[] cases) { return new MatrixTheoryData<ShapeLeg, (string, string, int[])>(Enum.GetValues<ShapeLeg>(), cases); }
+
+	/// <summary>Theory rows that ask each case on the two database legs only.</summary>
+	public static MatrixTheoryData<ShapeLeg, (string Field, string Criterion, int[] Ids)> OnEveryDatabase(params (string, string, int[])[] cases) { return new MatrixTheoryData<ShapeLeg, (string, string, int[])>([ShapeLeg.Sqlite, ShapeLeg.PostgreSql], cases); }
 
 	/// <summary>The ids the request selects on <paramref name="leg" />, in id order.</summary>
 	public async Task<int[]> IdsAsync(ShapeLeg leg, PaginateConfig<ValueShape> config, PaginateQuery request) {
@@ -179,7 +220,7 @@ public sealed class ValueShapeFixture : IAsyncLifetime {
 		return sql[sql.IndexOf("SELECT", StringComparison.Ordinal)..];
 	}
 
-	private ValueShapeDbContext CreateContext(ShapeLeg leg) {
+	public ValueShapeDbContext CreateContext(ShapeLeg leg) {
 		if (leg == ShapeLeg.Sqlite) return new ValueShapeDbContext(_sqlite);
 
 		Assert.SkipUnless(PostgreSqlFixture.IsAvailable, PostgreSqlLegTests.Gate);

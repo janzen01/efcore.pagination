@@ -1,8 +1,14 @@
+using Janzen.Pagination.NodaTime;
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
+
 namespace Janzen.Pagination.Tests;
 
 /// <summary>
 ///     Filters over value and collection shapes, asked in memory, on SQLite, and on PostgreSQL, which have to give
-///     one answer. Every case runs on each leg; the PostgreSQL one is skipped where no server is configured.
+///     one answer. Every case runs on each leg, unless its region says why not; the PostgreSQL one is skipped where
+///     no server is configured.
 /// </summary>
 public sealed class ValueShapeTests(ValueShapeFixture fixture) : IClassFixture<ValueShapeFixture> {
 
@@ -28,7 +34,14 @@ public sealed class ValueShapeTests(ValueShapeFixture fixture) : IClassFixture<V
 		.FilterableMany("childTime", s => s.Children, c => c.Time, PaginateFilterOperator.In)
 		.FilterableMany("storedTime", s => s.StoredTimes, time => time, PaginateFilterOperator.In)
 		.FilterableMany("maybeStoredTime", s => s.MaybeStoredTimes, time => time!.Value, PaginateFilterOperator.In)
+		.Filterable("planned", s => s.Planned, PaginateFilterOperator.Eq, PaginateFilterOperator.In)
+		.Filterable("maybePlanned", s => s.MaybePlanned, PaginateFilterOperator.Eq, PaginateFilterOperator.In)
+		.Filterable("recorded", s => s.Recorded)
+		.Filterable("maybeRecorded", s => s.MaybeRecorded)
+		.Filterable("zoned", s => s.Zoned)
 	);
+
+	static ValueShapeTests() { PaginateNodaTime.Register(); }
 
 	private async Task Selects(ShapeLeg leg, (string Field, string Criterion, int[] Ids) expected) { Assert.Equal(expected.Ids, await fixture.IdsAsync(leg, Config, Query.Filter(expected.Field, expected.Criterion))); }
 
@@ -150,6 +163,97 @@ public sealed class ValueShapeTests(ValueShapeFixture fixture) : IClassFixture<V
 	[InlineData(ShapeLeg.PostgreSql)]
 	public void In_sends_each_time_as_a_parameter_of_its_own(ShapeLeg leg) {
 		Assert.Contains("\"At\" IN (@p, @p1)", fixture.Statement(leg, Config, Query.Filter("at", "$in:10:30:00,12:00:00.5")), StringComparison.Ordinal);
+	}
+
+	#endregion
+
+	#region OffsetDateTime on a database
+
+	// Not in memory: NodaTime's equality compares local time and offset there, see NodaTimeTests.
+	public static MatrixTheoryData<ShapeLeg, (string Field, string Criterion, int[] Ids)> OffsetCases => ValueShapeFixture.OnEveryDatabase(
+		("planned", "$eq:2026-08-02T10:00:00+02:00", [1]),
+		("planned", "$eq:2026-08-02T08:00:00Z", [1]),
+		("planned", "$eq:2026-08-02T03:00:00-05:00", [1]),
+		("planned", "$in:2026-08-02T10:00:00+02:00,2026-08-02T04:00:00-05:00", [1, 2]),
+		("planned", "$in:2026-08-02T08:00:00Z", [1]),
+		("planned", "$not:$eq:2026-08-02T10:00:00+02:00", [2, 3, 4]),
+		("maybePlanned", "$eq:2026-08-02T10:00:00+02:00", [1, 2]),
+		("maybePlanned", "$eq:2026-08-02T08:00:00Z", [1, 2]),
+		("maybePlanned", "$eq:2026-08-02T03:00:00-05:00", [1, 2]),
+		("maybePlanned", "$in:2026-08-02T10:00:00+02:00,2026-08-02T04:00:00-05:00", [1, 2, 3])
+	);
+
+	[Theory]
+	[MemberData(nameof(OffsetCases))]
+	public Task An_offset_date_time_is_compared_as_the_same_instant(ShapeLeg leg, (string Field, string Criterion, int[] Ids) expected) { return Selects(leg, expected); }
+
+	/// <summary>Both parse and have no form at offset zero: the calendar ends before the shifted local time.</summary>
+	[Theory]
+	[InlineData(ShapeLeg.Sqlite, "$eq:9999-12-31T23:00:00-05:00")]
+	[InlineData(ShapeLeg.Sqlite, "$in:-9998-01-01T01:00:00+05:00")]
+	[InlineData(ShapeLeg.PostgreSql, "$eq:-9998-01-01T01:00:00+05:00")]
+	[InlineData(ShapeLeg.PostgreSql, "$in:9999-12-31T23:00:00-05:00")]
+	public async Task An_offset_date_time_with_no_utc_form_is_a_400(ShapeLeg leg, string criterion) {
+		var exception = await Assert.ThrowsAsync<PaginateQueryException>(() => fixture.IdsAsync(leg, Config, Query.Filter("planned", criterion)));
+
+		Assert.Equal(PaginateQueryError.ValueInvalid, exception.Code);
+		Assert.IsType<OverflowException>(exception.InnerException);
+	}
+
+	#endregion
+
+	#region DateTime over both PostgreSQL column types
+
+	public static MatrixTheoryData<ShapeLeg, string, (string Criterion, int[] Ids)> DateTimeCases => new(
+		Enum.GetValues<ShapeLeg>(),
+		["recorded", "zoned"],
+		[
+			("$eq:2026-08-02T10:00:00", [1]),
+			("$eq:2026-08-02T10:00:00Z", [1]),
+			("$eq:2026-08-02T12:00:00+02:00", [1]),
+			("$in:2026-08-02T10:00:00,2026-08-02T13:00:00+02:00", [1, 2]),
+			("$btw:2026-08-02T12:30:00+02:00,2026-08-02T12:00:00", [2, 3]),
+			("$gte:2026-08-02T11:00:00", [2, 3]),
+			("$gte:2026-08-02T13:00:00+02:00", [2, 3])
+		]
+	);
+
+	[Theory]
+	[MemberData(nameof(DateTimeCases))]
+	public Task A_utc_column_is_compared_in_utc_with_or_without_a_zone(ShapeLeg leg, string field, (string Criterion, int[] Ids) expected) { return Selects(leg, (field, expected.Criterion, expected.Ids)); }
+
+	public static MatrixTheoryData<ShapeLeg, (string Field, string Criterion, int[] Ids)> NullableDateTimeCases => ValueShapeFixture.OnEveryLeg(
+		("maybeRecorded", "$eq:2026-08-02T10:00:00", [1, 2]),
+		("maybeRecorded", "$eq:2026-08-02T12:00:00+02:00", [1, 2]),
+		("maybeRecorded", "$in:2026-08-02T10:00:00,2026-08-02T13:00:00+02:00", [1, 2, 3]),
+		("maybeRecorded", "$btw:2026-08-02T12:30:00+02:00,2026-08-02T12:00:00", [3]),
+		("maybeRecorded", "$gte:2026-08-02T13:00:00+02:00", [3]),
+		("maybeRecorded", "$null", [4])
+	);
+
+	[Theory]
+	[MemberData(nameof(NullableDateTimeCases))]
+	public Task A_nullable_utc_column_is_compared_the_same_way(ShapeLeg leg, (string Field, string Criterion, int[] Ids) expected) { return Selects(leg, expected); }
+
+	#endregion
+
+	#region Which form a parsed value takes
+
+	// EF Core's in-memory provider is not referenced here; a model no provider initialized has the same shape, an entity
+	// query root with no relational annotation.
+	[Fact]
+	public void Only_an_entity_root_without_a_relational_model_counts_as_non_relational() {
+
+		var builder = new ModelBuilder();
+		builder.Entity<ValueShapeChild>();
+		var bare = new EntityQueryRootExpression(builder.FinalizeModel().FindEntityType(typeof(ValueShapeChild))!);
+
+		using var context = fixture.CreateContext(ShapeLeg.Sqlite);
+
+		Assert.True(PaginateQueryableExtensions.IsNonRelational(bare));
+		Assert.False(PaginateQueryableExtensions.IsNonRelational(context.Shapes.Where(s => s.Id > 0).OrderBy(s => s.Id).Expression));
+		Assert.False(PaginateQueryableExtensions.IsNonRelational(new List<int>().AsQueryable().Expression));
+
 	}
 
 	#endregion
