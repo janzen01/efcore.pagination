@@ -182,14 +182,21 @@ replaces `defineConfig`, serves `docs/src` at the root, and serves every subfold
   `public/` skips stay: `public/` is shared site chrome, and `cs/` is a page no pattern covers any more but old
   tags still carry.
 - **`scripts/sync-archive.test.mjs` covers the pure halves plus the writer**, run by `pnpm docs:test` and
-  chained first in `docs:build`, so `ci-ok` gates them. `docs:test` **names the file rather than globbing**:
-  `node --test` with a pattern that matches nothing reports zero tests and exits 0, so a rename would have
-  taken the gate with it silently. The writer's three cases (idempotent writes, pruning, the case-only rename)
-  work in a temp directory through the exported `archiveWriter`, which is why that closure was lifted out of
-  `main()` at all — disabling either behavior used to leave the suite green. Every case in it is one that had been verified once by hand — by editing
-  the config, building, and reverting — which left nothing behind to notice a regression; the two `srcExclude`
-  cases above are there because both of those failure modes shipped and were only caught by review. The main
-  body of `sync-archive.mjs` is behind an `import.meta.url` guard so the helpers can be imported without it.
+  chained first in `docs:build`, so `ci-ok` gates them. `docs:test` **names each test file, in a run of its
+  own**: `node --test` with a pattern that matches nothing reports zero tests and exits 0, and with two files
+  named it skips a missing one just as silently, so a rename would have taken the gate with it. The writer's
+  cases (idempotent writes with pruning, the case-only rename, a link that leads nowhere) work in a temp directory
+  through the exported `writeArchive`, which is why it is a function of its own and not part of `main()` —
+  disabling the prune or the byte comparison used to leave the suite green. Most cases in it had been verified
+  once by hand — by editing the config, building, and reverting — which left nothing behind to notice a
+  regression; the two `srcExclude` cases above are there because both of those failure modes shipped and were only
+  caught by review. The main body of `sync-archive.mjs` is behind an `import.meta.url` guard so the helpers can be
+  imported without it.
+  **`scripts/verify.test.mjs` covers `verify-frozen-urls.mjs` and `verify-anchors.mjs` from outside**: it starts
+  the real script against a small fixture tree, passed as the script's optional docs-root argument, and asserts
+  the exit code and the message for each of the script's checks. The frozen-URL fixture is built from that
+  script's own output, so the frozen lists have no second copy; the test holds only the length of each, which
+  belongs to this release line, so an entry added to a list changes the count in the test as well.
 - **The working-tree leg reads only tracked files.** Every pinned line comes out of git; the newest one is read
   off disk, because it is the content being edited — but filtered through `git ls-files`, so an untracked draft
   under `docs/src` cannot be archived. Without that filter a local build published a page CI does not have, and
@@ -206,16 +213,17 @@ replaces `defineConfig`, serves `docs/src` at the root, and serves every subfold
   produce as `<sha> missing`, which has no size, so reading naively archives that page empty and leaves every
   later one unaligned. A partial clone — `actions/checkout` takes a `filter` input — is how that happens.
 - **Writes are idempotent and anything unwritten is pruned.** A file is touched only when its bytes change, and
-  whatever the run did not produce is deleted, so a renamed page cannot linger in an archived copy. **Pruning
-  compares the way the filesystem does**: NTFS keeps a directory's existing name through
-  `mkdirSync({ recursive: true })`, so after a case-only rename in `docs/src` the listing returns the old
-  spelling while the written set holds the new one — compared exactly, prune deleted the very file the run had
-  just written and the build then died on the sidebar link to it. Known ceiling: the surviving file keeps the
-  old spelling, so a local archive serves it at the old-cased URL. Invisible on Windows, and CI builds the
-  archive from git where the spelling is right; `rm -rf docs/archive` clears it. That is
-  what lets the dev server re-run the script on every edit — measured: no source change rewrites nothing, one
-  edited page rewrites exactly one archived file — and it keeps a `docs:build` in one terminal from yanking the
-  archive out from under a `docs:dev` in another.
+  whatever the run did not produce is deleted, so a renamed page cannot linger in an archived copy. **The run
+  collects every file first, then prunes by exact name, and writes last**: NTFS and APFS keep the existing spelling
+  of a name through `mkdirSync({ recursive: true })`, so after a case-only rename in `docs/src` a page written before
+  the prune lands under the old spelling, where the prune deletes it or, if it ignores case, `vitepress build` reports
+  a dead link to the new one. CI runs the script tests on Ubuntu, where a case-only rename cannot go wrong, so it is a
+  local `docs:build` on Windows or macOS that guards the order. Rename such a page in two steps, `git mv faq tmp` and
+  `git mv tmp FAQ`: the working-tree leg keeps only the spelling git tracks, so after a plain `mv` on such a disk the
+  page is missing from the archive while `git status` shows nothing, and `git mv` refuses to rename a directory
+  straight to its own name in another case. Idempotent writes are what lets the dev server re-run the script on every
+  edit — measured: no source change rewrites nothing, one edited page rewrites exactly one archived file — and they
+  keep a `docs:build` in one terminal from yanking the archive out from under a `docs:dev` in another.
 - **The dev server re-syncs the newest line on every edit**, through the `janzen-sync-archive` Vite plugin in
   `config.mts` (`apply: 'serve'`). Without it the script's single run before `vitepress dev` left `/v<line>.x/`
   serving a start-up snapshot while the root followed edits — and that versioned page is exactly what an author
