@@ -313,10 +313,8 @@ replaces `defineConfig`, serves `docs/src` at the root, and serves every subfold
   expect is that on `/v<newest>.x/` itself no entry is marked active, because the entry points at the root —
   the button still reads the active label. And **no link leaves the site**: on a page that does not exist
   `relativePath` is whatever the address bar holds, so `page-segments.mjs` beside the component passes on only a path
-  made of plain segments and sends every other one to the version's home page. An empty segment (`//host/x`) is the
-  obvious way out; `$1` is the other, because VitePress's `normalizeLink` hands the link to `String.replace` as the
-  replacement text. Filtering out empty segments alone therefore does not hold, and
-  `scripts/version-switcher.test.mjs` keeps both forms.
+  made of plain segments and sends every other one to the version's home page. It is an allowlist because removing
+  the segments that look wrong did not hold: VitePress rewrites the link once more after the component built it.
   **It renders only after mount, and that is load-bearing.** Everything it computes reads router and site
   state -- `relativePath`, `localeIndex`, and the `versions` Set the plugin injects as a nav-item prop --
   which do not line up between the server render and the client's first render. Vue bailed out of hydrating
