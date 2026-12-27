@@ -37,7 +37,7 @@ features:
     linkText: How sorting works
   - title: Four projection strategies
     icon: 🪄
-    details: From a DTO built for you by reflection to a handwritten selector with sub-collections and aggregates, each keeping the SELECT narrow.
+    details: From a DTO built for you by reflection to a handwritten selector with sub-collections and aggregates. All but the in-memory mapper keep the SELECT narrow.
     link: /guide/projections/
     linkText: Pick a strategy
   - title: ASP.NET Core, wired

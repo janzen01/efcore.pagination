@@ -29,7 +29,7 @@ same query parameters, operator names and response envelope.
   with `$not` negation and `$and` / `$or` between criteria on the same field.
 - **Deterministic paging.** A tie-breaker key is appended to every sort, so rows do not drift between pages.
 - **Four projection strategies**, from a DTO built for you by reflection to a handwritten selector with
-  sub-collections and aggregates — all keeping the `SELECT` narrow.
+  sub-collections and aggregates. All but the in-memory `PaginateMapAsync` keep the `SELECT` narrow.
 - **ASP.NET Core, wired.** Query-string binding, `ProblemDetails` on bad input, `first`/`prev`/`next`/`last`
   links, and OpenAPI parameters generated from the same config the engine enforces.
 - **Guards by default** on page size, filter values, filter conditions, sort fields and search length.

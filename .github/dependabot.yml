@@ -79,6 +79,7 @@ updates:
   # The documentation site. `npm` is the ecosystem name for the whole family, so it reads the pnpm
   # lockfile too. Nothing here ships to a consumer -- a broken docs build stops a deploy, never an
   # install -- so it is grouped into one PR a week rather than triaged package by package.
+  # A major comes as a PR of its own: one that needs a port here would keep the rest of the group from merging.
   - package-ecosystem: "npm"
     directory: "/docs"
     schedule:
@@ -91,6 +92,7 @@ updates:
       docs:
         patterns:
           - "*"
+        update-types: ["minor", "patch"]
 
   # The previous line's documentation tooling. Every deploy builds the newest release, which is this line's,
   # so the servicing line's docs tooling only runs in its own CI -- but it runs there on every PR, and a
@@ -108,3 +110,4 @@ updates:
       docs:
         patterns:
           - "*"
+        update-types: ["minor", "patch"]

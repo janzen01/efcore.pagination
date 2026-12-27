@@ -51,8 +51,8 @@ internal static class PaginateExpressionUtils {
 	/// <summary>
 	///     Escapes LIKE/ILIKE wildcard characters so user input is matched literally (used together with
 	///     <c>ESCAPE '\'</c>). <c>[</c> is escaped unconditionally even though only SQL Server reads it as a range
-	///     opener: PostgreSQL, SQLite, and SQL Server — the three engines this was verified against — treat any
-	///     escaped character as a literal, so one pattern serves all three.
+	///     opener: PostgreSQL, SQLite, and SQL Server treat any escaped character as a literal, so one pattern
+	///     serves all three. SQL Server is not run here; its part comes from its documentation.
 	/// </summary>
 	/// <remarks>
 	///     That is a guarantee about those three, not about every provider. One pattern stays portable wherever

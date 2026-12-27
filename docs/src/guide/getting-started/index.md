@@ -52,10 +52,10 @@ Minimal API file already has.
 
 Nothing is required of the entity. The response DTO should be a **record**: the automatic projection maps
 *constructor parameters*, not settable properties, so it needs a type whose widest public constructor takes
-the values it is to fill. A target whose widest public constructor takes **no** parameters is refused when
-the configuration is built, as is one with two public constructors of the same maximum arity — the first
-would return a page of all-default rows and the second would depend on the order the constructors happen to
-be declared in. See [Projections](../projections/) for the full set of rules.
+the values it is to fill. A target whose widest public constructor takes **no** parameters is refused by the
+first `PaginateAsync` call that projects into it, as is one with two public constructors of the same maximum
+arity — the first would return a page of all-default rows and the second would depend on the order the
+constructors happen to be declared in. See [Projections](../projections/) for the full set of rules.
 
 ```csharp
 public sealed class Product {

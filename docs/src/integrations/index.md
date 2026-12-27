@@ -14,7 +14,7 @@ None of them changes what a `PaginateConfig<T>` looks like. A config written aga
 unchanged on PostgreSQL; only the emitted SQL differs.
 
 ::: info Which engines this is measured against
-Three legs run in this repository's own suite: **PostgreSQL** (15.19, 16.15, 17.11, and 18.6), **SQLite**, and
+Three legs run in this repository's own suite: **PostgreSQL** (15.19, 16.15, 17.11, 18.6, and 18.7), **SQLite**, and
 a plain `IQueryable` over a list. Every claim about those is measured, and the PostgreSQL pages say which
 server a given one was measured on.
 

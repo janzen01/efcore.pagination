@@ -303,8 +303,8 @@ var facets = await db.Products.ApplyPaginateFilters(request, config).Query
 ```
 
 Both return the same `PaginateComposedQuery<TEntity>` and reject exactly what `PaginateAsync` rejects, at
-compose time — except that `ApplyPaginateFilters` does not validate `sortBy`, which it never applies, and
-reports it as `null` rather than empty. See
+compose time. That includes `sortBy` on `ApplyPaginateFilters`, which reports the ordering that would apply
+without applying it. See
 [Query composers](https://janzen01.github.io/efcore.pagination/v11.0.x/reference/composers/).
 
 ## Documentation
