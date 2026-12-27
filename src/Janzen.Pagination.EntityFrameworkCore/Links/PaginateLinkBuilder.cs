@@ -18,6 +18,10 @@ internal static class PaginateLinkBuilder {
 
 		int lastPage = Math.Max(navigablePages, 1);
 
+		// A reference starting with "//" names a host (RFC 3986, section 4.2), so a request for //evil.example/x
+		// would otherwise be answered with links to that host.
+		string path = context.Path.StartsWith("//", StringComparison.Ordinal) ? $"/{context.Path.TrimStart('/')}" : context.Path;
+
 		// Build the escaped non-page query prefix once and reuse it across all four links.
 		string prefix = string.Join("&", context.QueryParameters
 			.Where(pair => !string.Equals(pair.Key, PaginateQueryParams.Page, StringComparison.OrdinalIgnoreCase))
@@ -25,13 +29,13 @@ internal static class PaginateLinkBuilder {
 		);
 
 		return new PaginatedLinks(
-			BuildLink(context.Path, prefix, 1),
-			currentPage > 1 ? BuildLink(context.Path, prefix, currentPage - 1) : null,
-			totalPages > 0 && currentPage < navigablePages ? BuildLink(context.Path, prefix, currentPage + 1) : null,
-			BuildLink(context.Path, prefix, lastPage)
+			BuildLink(path, prefix, 1),
+			currentPage > 1 ? BuildLink(path, prefix, currentPage - 1) : null,
+			totalPages > 0 && currentPage < navigablePages ? BuildLink(path, prefix, currentPage + 1) : null,
+			BuildLink(path, prefix, lastPage)
 		) {
 			// The requested page, not a clamped one: this echoes the request, so it stays truthful past the last page.
-			Current = BuildLink(context.Path, prefix, currentPage)
+			Current = BuildLink(path, prefix, currentPage)
 		};
 
 	}

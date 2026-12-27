@@ -32,11 +32,14 @@ public sealed class PaginateExceptionFilter : IExceptionFilter {
 	///     registered <see cref="ProblemDetailsFactory" />, and marks it handled. Any other exception is left unhandled.
 	///     The result declares <c>application/problem+json</c> instead of leaving the media type to content
 	///     negotiation, matching the sibling Minimal API pipeline, the 400 this package publishes in the OpenAPI
-	///     document, and the media type RFC 9457 reserves for this payload.
+	///     document, and the media type RFC 9457 reserves for this payload. The rejection and its cause are logged
+	///     under <c>Janzen.Pagination.AspNetCore</c>, at debug level unless the server itself is misconfigured.
 	/// </summary>
 	public void OnException(ExceptionContext context) {
 
 		if (context.Exception is not PaginateQueryException exception) return;
+
+		PaginateRejectionLog.Write(context.HttpContext, exception);
 
 		var factory = context.HttpContext.RequestServices.GetRequiredService<ProblemDetailsFactory>();
 
