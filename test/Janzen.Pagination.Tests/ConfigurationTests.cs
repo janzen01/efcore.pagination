@@ -242,6 +242,20 @@ public sealed class ConfigurationTests {
 	}
 
 	[Fact]
+	public void The_optional_limits_refuse_an_out_of_range_value() {
+		Assert.Throws<ArgumentOutOfRangeException>("minSearchLength", () => Build(b => b.WithMinSearchLength(0)));
+		Assert.Throws<ArgumentOutOfRangeException>("maxOffset", () => Build(b => b.WithMaxOffset(-1)));
+		Assert.Throws<ArgumentOutOfRangeException>("maxRows", () => Build(b => b.AllowUnlimited(0)));
+	}
+
+	[Fact]
+	public void The_optional_limits_accept_their_lowest_value() {
+		var config = Build(b => b.WithLimits(10, 10).WithMinSearchLength(1).WithMaxOffset(0).AllowUnlimited(1));
+
+		Assert.Equal((1, 0, 1), (config.MinSearchLength, config.MaxOffset, config.UnlimitedMaxRows));
+	}
+
+	[Fact]
 	public void Redeclaring_a_field_name_replaces_the_earlier_declaration() {
 
 		var config = Build(b => b

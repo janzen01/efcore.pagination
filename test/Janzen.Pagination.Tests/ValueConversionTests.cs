@@ -6,7 +6,7 @@ namespace Janzen.Pagination.Tests;
 public sealed class ValueConversionTests(SqliteFixture fixture) : IClassFixture<SqliteFixture> {
 
 	/// <summary>A filterable whose value type the engine has no parser for.</summary>
-	private readonly static PaginateConfig<Product> UnsupportedValueType = PaginateConfig<Product>.Create(b => b
+	internal readonly static PaginateConfig<Product> UnsupportedValueType = PaginateConfig<Product>.Create(b => b
 		.WithLimits(50, 50)
 		.WithTieBreaker(p => p.Id)
 		.Filterable("tagsEq", p => p.Tags, PaginateFilterOperator.Eq)

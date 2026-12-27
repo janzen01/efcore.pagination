@@ -22,7 +22,9 @@ import { fileURLToPath } from 'node:url'
 
 import { configuredSrcExclude } from './src-exclude.mjs'
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+// The argument is there for scripts/verify.test.mjs, which points this at a fixture. `srcExclude` is read from this
+// site's own config either way.
+const root = process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..')
 const src = join(root, 'src')
 const archive = join(root, 'archive')
 const dist = join(root, '.dist')
