@@ -45,13 +45,11 @@ public sealed class CancellationTests(SqliteFixture fixture) : IClassFixture<Sql
 
 	[Fact]
 	public async Task A_canceled_token_faults_the_in_memory_leg() {
-
 		using var cts = new CancellationTokenSource();
 		await cts.CancelAsync();
 
 		// A token canceled beforehand faults this leg too. The test does not pin which check refuses it.
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => TestData.Products().AsQueryable().PaginateAsync<Product, ProductDto>(new PaginateQuery(), TestData.Config, null, cts.Token));
-
 	}
 
 	[Fact]

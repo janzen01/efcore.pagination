@@ -1,7 +1,7 @@
 // Covers the pure halves of sync-archive.mjs and src-exclude.mjs.
 //
-// Every case here is one that was found by review rather than imagined: each had been verified once by hand,
-// by editing the config or the manifest, building, and reverting -- which left nothing behind to notice a
+// Most cases here were found by review rather than imagined: each of those had been verified once by hand, by
+// editing the config or the manifest, building, and reverting -- which left nothing behind to notice a
 // regression. The two srcExclude cases are the ones that matter most, because both failure modes end the same
 // way: a page the author excluded is kept out of the site root and published under a frozen version prefix,
 // with the build green and nothing downstream able to tell.
@@ -9,7 +9,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -196,8 +196,7 @@ test('strays reports a root-absolute link to an unknown section', () => {
 	assert.deepEqual(strays('[a](/guide/ "Guide")'), [], 'a known section is still rewritten, not reported')
 })
 
-// The three below are the writer's side effects, which the rest of this file deliberately does not have: every
-// other case is a pure function. They had been verified once by hand and left nothing behind to notice a
+// The four cases after this helper are the writer's side effects. Before there were any, nothing noticed a
 // regression -- disabling prune, or the byte comparison in write, kept the suite green.
 
 const scratch = (body) => {
@@ -229,11 +228,24 @@ test('an unchanged file is left alone and what the run did not produce is pruned
 	assert.equal(existsSync(join(root, 'guide', 'gone')), false, 'and the directory it emptied goes with it')
 }))
 
-test('a case-only rename does not delete the page that replaced it', {
-	skip: process.platform === 'win32' ? false : 'needs a case-insensitive filesystem'
-}, () => scratch((root) => {
-	// NTFS keeps the old directory name through mkdirSync, so the listing and `written` disagree on spelling
-	// and an exact compare deleted the file this run had just written.
+test('a page an earlier run left with the same bytes is not pruned', () => scratch((root) => {
+	const page = join(root, 'guide', 'index.html')
+
+	mkdirSync(join(root, 'guide'), { recursive: true })
+	writeFileSync(page, 'one')
+
+	const { write, prune } = archiveWriter()
+
+	assert.equal(write(page, Buffer.from('one')), false, 'identical bytes must not be rewritten')
+	prune(root)
+
+	assert.equal(existsSync(page), true, 'produced by this run, although not written by it')
+}))
+
+test('a case-only rename does not delete the page that replaced it', () => scratch((root) => {
+	// Windows and macOS keep the old directory name through mkdirSync, so an exact compare of the listing with
+	// `written` deleted the file this run had just written. On a filesystem that tells case apart, which is what CI
+	// runs on, these are two directories and the case cannot fail that way.
 	mkdirSync(join(root, 'guide', 'FAQ'), { recursive: true })
 	writeFileSync(join(root, 'guide', 'FAQ', 'index.html'), 'old')
 
@@ -243,6 +255,15 @@ test('a case-only rename does not delete the page that replaced it', {
 	prune(root)
 
 	assert.equal(readFileSync(join(root, 'guide', 'faq', 'index.html'), 'utf8'), 'new')
+}))
+
+test('a link that leads nowhere is pruned, not read', () => scratch((root) => {
+	// A junction needs no privilege on Windows; elsewhere the type is ignored.
+	symlinkSync(join(root, 'nowhere'), join(root, 'link'), 'junction')
+
+	archiveWriter().prune(root)
+
+	assert.deepEqual(readdirSync(root), [])
 }))
 
 test('a ref that carries no docs/src yields nothing rather than failing', () => {

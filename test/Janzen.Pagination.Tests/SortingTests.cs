@@ -17,8 +17,9 @@ public sealed class SortingTests(SqliteFixture fixture) : IClassFixture<SqliteFi
 	);
 
 	/// <summary>
-	///     The default sort runs against the tie-breaker, so the page order tells whether the default applied. The
-	///     shared config orders by ascending rank, which is the order its tie-breaker alone gives.
+	///     The default sort runs against the tie-breaker, so the page order tells whether the default applied.
+	///     <c>TestData.Config</c> cannot tell: it sorts by ascending rank by default, and its tie-breaker alone
+	///     gives the same order.
 	/// </summary>
 	private readonly static PaginateConfig<Product> RankDescendingByDefault = PaginateConfig<Product>.Create(b => b
 		.WithLimits(50, 50)
