@@ -48,8 +48,8 @@ Three things emit a pattern match: free-text `search`, the [`$ilike` and `$sw` f
 operators](https://janzen01.github.io/efcore.pagination/v10.1.x/reference/query-string/#operator-reference), and
 `$contains` on a string field. This package makes all of them use [`ILIKE` instead of
 `LIKE`](https://janzen01.github.io/efcore.pagination/v10.1.x/integrations/postgresql/#like-vs-ilike). Both forms pass an
-explicit `ESCAPE '\'`, and the engine escapes `\`, `%`, `_` and `[` in the user's value, so a search for `100%`
-matches that literal text.
+explicit `ESCAPE '\'`, and the engine escapes `\`, `%`, `_` and `[` in the user's value (and, on SQL Server, the
+characters a code page can turn into one of them), so a search for `100%` matches that literal text.
 
 It also nudges the generated OpenAPI examples: a filterable string field that allows `ILike` gets `$ilike:…`
 as its example operator.

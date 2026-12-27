@@ -78,7 +78,7 @@ The rows of this page, in the query's sort order. Empty past the last page, whic
 | `currentPage` | `int` | The 1-based page that was **requested**. Not clamped, so it can exceed `totalPages`. |
 | `sortBy` | `string[]` | The **effective** order, in the request's own `"field:DIR"` form. See [the echo](#the-request-echo). |
 | `search` | `string \| null` | The search term that ran, or `null`. |
-| `searchBy` | `string[]` | The **effective** fields the term ran over. `[]` when no search ran. |
+| `searchBy` | `string[]` | The **effective** fields the term ran over. `[]` when no search ran, or when the config sets [`IgnoreSearchByInQueryParam()`](../configuration/#ignoresearchbyinqueryparam). |
 | `filter` | `object` | The request's filters, echoed verbatim per field. `{}` when there were none. |
 | `hasPreviousPage` | `bool` | `currentPage > 1`. |
 | `hasNextPage` | `bool` | Whether a next page can be **requested**. Normally `currentPage < totalPages`; where the config sets [`WithMaxOffset`](../configuration/#withmaxoffset) it stops at the last reachable page instead, so it is never `true` for a page the same config would answer with a `400`. `false` past the last page. |

@@ -11,8 +11,9 @@ field and the operator, never a column, a table or an inner exception.
 and an unrecognized operator token. Both are truncated and stripped of control characters. Everything else —
 a malformed `sortBy` value, an unknown sort direction, a field name — interpolates the caller's text as sent. A
 deployment that logs `detail` should treat it as caller-controlled: `ProblemDetailsOptions.CustomizeProblemDetails`
-is where to bound or escape it. The same goes for the entry the ASP.NET Core integration writes to
-[the server log](/integrations/aspnetcore/#in-the-server-log), which customizing the response does not change.
+is where to bound or escape it. Customizing the response does not change the entry the ASP.NET Core integration
+writes to [the server log](/integrations/aspnetcore/#in-the-server-log), which leaves the control characters out and
+quotes the rest as sent.
 
 What they **do** name, deliberately, is the ceiling a request exceeded — `at most 100 values`,
 `between 1 and 50`, `at most 10000 rows may be skipped`. Telling a client the limit it just crossed is the

@@ -20,11 +20,13 @@
 //
 // Vendored rather than wrapped: the labels would otherwise have to be smuggled in through the `versions`
 // Set, whose members are also used as path segments. Keep it in step with upstream when the package moves --
-// the path building below is theirs, unchanged, including the `/index` shape the canonical tag exists for.
+// the path building below is theirs, including the `/index` shape the canonical tag exists for, except that it
+// goes through `pageSegments`, so that no link leaves the site.
 import { computed, onMounted, ref } from 'vue'
 import { useData, useRouter } from 'vitepress'
 import VPFlyout from 'vitepress/dist/client/theme-default/components/VPFlyout.vue'
 import VPMenuLink from 'vitepress/dist/client/theme-default/components/VPMenuLink.vue'
+import { pageSegments } from './page-segments.mjs'
 
 interface VersioningPlugin {
     versions: Set<string>
@@ -106,7 +108,7 @@ function removeVersionSegments(segments: string[]): string[] {
 
 function buildVersionPath(version: string): string {
     const { currentVersion } = props.versioningPlugin
-    const baseSegments = removeVersionSegments(pathSegments.value)
+    const baseSegments = removeVersionSegments(pageSegments(router.route.data.relativePath))
     const hasLocale = isLocaleFirst(baseSegments)
 
     let newSegments: string[]

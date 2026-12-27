@@ -81,7 +81,7 @@ query from one, the matching set from the other.
 | `Limit` | `int` | The **effective** page size: the requested `limit`, or the config's `DefaultLimit`. |
 | `SortBy` | `IReadOnlyList<string>` | The **effective** order in `"field:DIR"` form, tie-breaker excluded. `[]` when the request asked for none and the config declares no `DefaultSortBy`. |
 | `Search` | `string?` | The search term that ran, or `null`. |
-| `SearchBy` | `IReadOnlyList<string>` | The **effective** fields it ran over. `[]` when no search ran. |
+| `SearchBy` | `IReadOnlyList<string>` | The **effective** fields it ran over. `[]` when no search ran, or when the config sets [`IgnoreSearchByInQueryParam()`](../configuration/#ignoresearchbyinqueryparam). |
 | `Filter` | `IReadOnlyDictionary<string, IReadOnlyList<string>>` | The request's filters, verbatim per field. |
 
 These are the same values that reach [`meta`](../response/#the-request-echo) on the normal path, from the same

@@ -1,7 +1,5 @@
 using Janzen.Pagination.EntityFrameworkCore.Model;
 
-using System.Text;
-
 namespace Janzen.Pagination.EntityFrameworkCore.Engine;
 
 /// <summary>
@@ -45,24 +43,17 @@ internal static class PaginateInputGuard {
 	/// </summary>
 	public static string Echo(string value) {
 
-		int length = value.Length;
-		bool truncated = length > MaxEchoLength;
+		if (value.Length <= MaxEchoLength) return StripControlCharacters(value);
 
-		if (truncated) {
-			length = MaxEchoLength;
-			// Never cut a surrogate pair in half: a lone surrogate is not well-formed text, and every sink
-			// downstream has its own idea of what to do with one.
-			if (char.IsHighSurrogate(value[length - 1])) length--;
-		}
+		// Never cut a surrogate pair in half: a lone surrogate is not well-formed text, and every sink
+		// downstream has its own idea of what to do with one.
+		int length = char.IsHighSurrogate(value[MaxEchoLength - 1]) ? MaxEchoLength - 1 : MaxEchoLength;
 
-		var builder = new StringBuilder(length + Ellipsis.Length);
-
-		foreach (char character in value.AsSpan(0, length)) {
-			if (!char.IsControl(character)) builder.Append(character);
-		}
-
-		return truncated ? builder.Append(Ellipsis).ToString() : builder.ToString();
+		return StripControlCharacters(value[..length]) + Ellipsis;
 
 	}
+
+	/// <summary>The text without its control characters, a line break being the one that matters: see <see cref="Echo" />.</summary>
+	public static string StripControlCharacters(string value) { return string.Concat(value.Where(character => !char.IsControl(character))); }
 
 }
