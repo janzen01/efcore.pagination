@@ -196,8 +196,9 @@ test('strays reports a root-absolute link to an unknown section', () => {
 	assert.deepEqual(strays('[a](/guide/ "Guide")'), [], 'a known section is still rewritten, not reported')
 })
 
-// The cases that use this helper are the writer's side effects. Before there were any, nothing noticed a
-// regression -- disabling the prune, or the byte comparison, kept the suite green.
+// The writer's side effects are three cases below: the idempotent write with its prune, the case-only rename, and
+// the link that leads nowhere. Before there were any, nothing noticed a regression -- disabling the prune, or the
+// byte comparison, kept the suite green. The navigation case uses this helper only to read a file.
 
 const scratch = (body) => {
 	const root = mkdtempSync(join(tmpdir(), 'janzen-archive-'))

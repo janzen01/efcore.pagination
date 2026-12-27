@@ -218,11 +218,12 @@ replaces `defineConfig`, serves `docs/src` at the root, and serves every subfold
   of a name through `mkdirSync({ recursive: true })`, so after a case-only rename in `docs/src` a page written before
   the prune lands under the old spelling, where the prune deletes it or, if it ignores case, `vitepress build` reports
   a dead link to the new one. CI runs the script tests on Ubuntu, where a case-only rename cannot go wrong, so it is a
-  local `docs:build` on Windows or macOS that guards the order. Rename a page with `git mv`: the working-tree leg keeps
-  only the spelling git tracks, and after a plain `mv` that changes nothing but case the page is missing from the
-  archive while `git status` shows nothing. Idempotent writes are what lets the dev server re-run the script on
-  every edit — measured: no source change rewrites nothing, one edited page rewrites exactly one archived file —
-  and they keep a `docs:build` in one terminal from yanking the archive out from under a `docs:dev` in another.
+  local `docs:build` on Windows or macOS that guards the order. Rename such a page in two steps, `git mv faq tmp` and
+  `git mv tmp FAQ`: the working-tree leg keeps only the spelling git tracks, so after a plain `mv` on such a disk the
+  page is missing from the archive while `git status` shows nothing, and `git mv` refuses to rename a directory
+  straight to its own name in another case. Idempotent writes are what lets the dev server re-run the script on every
+  edit — measured: no source change rewrites nothing, one edited page rewrites exactly one archived file — and they
+  keep a `docs:build` in one terminal from yanking the archive out from under a `docs:dev` in another.
 - **The dev server re-syncs the newest line on every edit**, through the `janzen-sync-archive` Vite plugin in
   `config.mts` (`apply: 'serve'`). Without it the script's single run before `vitepress dev` left `/v<line>.x/`
   serving a start-up snapshot while the root followed edits — and that versioned page is exactly what an author

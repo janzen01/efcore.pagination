@@ -287,7 +287,7 @@ const prune = (dir, files) => {
  * and keep being published at its frozen URL.
  *
  * The prune comes first. NTFS and APFS keep the old spelling of a name that is written again in another case, so a
- * page written before the old one is gone would stay under a name no link uses, and the build reports dead links.
+ * page written before the old one is gone would land under the old name, and the prune would then delete it.
  */
 export const writeArchive = (dir, files) => {
 	prune(dir, files)

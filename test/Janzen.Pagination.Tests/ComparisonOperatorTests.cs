@@ -78,7 +78,7 @@ public sealed class ComparisonOperatorTests(SqliteFixture fixture) : IClassFixtu
 	}
 
 	[Fact]
-	public async Task A_negated_range_matches_the_rows_with_no_value() {
+	public async Task A_negated_range_matches_the_rows_outside_it_and_the_ones_with_no_value() {
 		// Products 2 and 5 have no description; 1, 4, and 8 are the ones inside the range.
 		var request = Query.Filter("description", "$not:$btw:a,m");
 
