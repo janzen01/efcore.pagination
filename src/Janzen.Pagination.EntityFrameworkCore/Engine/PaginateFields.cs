@@ -314,7 +314,12 @@ internal abstract class PaginateFilterField(
 
 		var all = predicates[0];
 
-		if (!valueExpression.Type.IsValueType || Nullable.GetUnderlyingType(valueExpression.Type) is not null) {
+		// A LINQ operator that returns a sequence never returns null, and EF Core 10 cannot translate the question.
+		bool isSequence = valueExpression is MethodCallExpression { Method: { IsGenericMethod: true } method }
+			&& (method.DeclaringType == typeof(Enumerable) || method.DeclaringType == typeof(Queryable))
+			&& !method.GetGenericMethodDefinition().ReturnType.IsGenericParameter;
+
+		if (!isSequence && (!valueExpression.Type.IsValueType || Nullable.GetUnderlyingType(valueExpression.Type) is not null)) {
 			all = Expression.AndAlso(
 				Expression.NotEqual(valueExpression, Expression.Constant(null, valueExpression.Type)),
 				all

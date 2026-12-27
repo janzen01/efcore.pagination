@@ -141,7 +141,7 @@ What each one actually counts is where the surprises live:
 ---
 
 
-### `WithContainsLimit` <Badge type="tip" text="11.0.1" />
+### `WithContainsLimit` <Badge type="tip" text="10.1.4" />
 
 ```csharp
 .WithContainsLimit(PaginateContainsLimit.PerCriterion)
@@ -153,7 +153,7 @@ condition of its own in the query, so a list split over several criteria costs t
 | Value | What is counted | Exceeded → |
 |-------|-----------------|------------|
 | `PerRequest` (default) | the values of every such criterion on every collection field of the request, added up | `400 Too many '$contains' values; at most N are allowed in one request.` |
-| `PerCriterion` | each criterion alone, the way `$in` is; up to `11.0.0` this was the only way | `400 Filter 'x' accepts at most N values.` |
+| `PerCriterion` | each criterion alone, the way `$in` is; up to `10.1.3` this was the only way | `400 Filter 'x' accepts at most N values.` |
 | `None` | nothing, so the size of the request is the only bound | — |
 
 When 100 values are too few, raise `maxFilterValues` before changing this. `None` leaves the number of conditions to

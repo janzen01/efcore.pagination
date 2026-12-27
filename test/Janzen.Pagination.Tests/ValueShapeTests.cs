@@ -39,6 +39,7 @@ public sealed class ValueShapeTests(ValueShapeFixture fixture) : IClassFixture<V
 		.Filterable("childTallies", s => s.Children.Select(c => c.Tally), PaginateFilterOperator.Contains)
 		.Filterable("childCodes", s => s.Children.Select(c => c.Code), PaginateFilterOperator.Contains)
 		.Filterable("distinctCodes", s => s.Children.Select(c => c.Code).Distinct(), PaginateFilterOperator.Contains)
+		.Filterable("firstMarks", s => s.Children.Select(c => c.Marks).FirstOrDefault()!, PaginateFilterOperator.Contains)
 		.FilterableMany("childNick", s => s.Children, c => c.Nick, PaginateFilterOperator.Eq)
 		.FilterableMany("childMarks", s => s.Children, c => c.Marks, PaginateFilterOperator.Contains)
 		.Filterable("at", s => s.At, PaginateFilterOperator.In)
@@ -134,35 +135,14 @@ public sealed class ValueShapeTests(ValueShapeFixture fixture) : IClassFixture<V
 	[MemberData(nameof(CollationCases))]
 	public Task Contains_over_a_projection_follows_the_collation_of_the_column(ShapeLeg leg, (string Field, string Criterion, int[] Ids) expected) { return Selects(leg, expected); }
 
-	private sealed class ShapeCodes {
-
-		public int Id { get; init; }
-
-		public IEnumerable<string> Codes { get; init; } = [];
-
-	}
-
-	/// <summary>The selector only names the collection here; the projection behind it is the caller's own.</summary>
+	/// <summary>
+	///     The null check is left out only for an operator that returns a sequence. This one returns an element, which is
+	///     null for the shape without children. In memory alone, because no provider here translates it.
+	/// </summary>
 	[Theory]
-	[InlineData(ShapeLeg.Sqlite, "$contains:ABC", new[] { 1 })]
-	[InlineData(ShapeLeg.Sqlite, "$not:$contains:ABC", new[] { 2, 3, 4 })]
-	[InlineData(ShapeLeg.PostgreSql, "$contains:ABC", new[] { 1 })]
-	[InlineData(ShapeLeg.PostgreSql, "$not:$contains:ABC", new[] { 2, 3, 4 })]
-	public async Task Contains_over_a_member_of_the_callers_projection_follows_the_collation_too(ShapeLeg leg, string criterion, int[] ids) {
-
-		var config = PaginateConfig<ShapeCodes>.Create(b => b
-			.WithLimits(50, 50)
-			.WithTieBreaker(d => d.Id)
-			.Filterable("codes", d => d.Codes, PaginateFilterOperator.Contains)
-		);
-
-		await using var context = fixture.CreateContext(leg);
-		var projected = context.Shapes.Select(s => new ShapeCodes { Id = s.Id, Codes = s.Children.Select(c => c.Code) });
-		var matched = projected.ApplyPaginateFilters(Query.Filter("codes", criterion), config).Query;
-
-		Assert.Equal(ids, await matched.Select(d => d.Id).Order().ToArrayAsync(TestContext.Current.CancellationToken));
-
-	}
+	[InlineData("$contains:y", new[] { 1, 3 })]
+	[InlineData("$not:$contains:y", new[] { 2, 4 })]
+	public Task Contains_over_one_collection_picked_from_many_keeps_its_null_check(string criterion, int[] ids) { return Selects(ShapeLeg.Memory, ("firstMarks", criterion, ids)); }
 
 	/// <summary>
 	///     Lists of 900 values. Every value is a condition of its own, and SQLite counts each as one of the 1,000 levels

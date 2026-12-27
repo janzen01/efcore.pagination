@@ -367,6 +367,11 @@ WHERE @p  IN (SELECT "t"."value"  FROM json_each("p"."Tags") AS "t")
   AND @p1 IN (SELECT "t0"."value" FROM json_each("p"."Tags") AS "t0")
 ```
 
+The collection may also be values selected from a navigation, `p => p.Slots.Select(s => s.StartsAt)`; up to `10.1.3`
+that was a `500`. EF Core 10 still cannot translate one that comes out of a projection you composed before
+paginating (`query.Select(p => new Row { Starts = p.Slots.Select(s => s.StartsAt) })`), so declare the field on the
+entity.
+
 The values of all such criteria in one request are added up and
 [limited together](../configuration/#withcontainslimit), to 100 by default.
 
