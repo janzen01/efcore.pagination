@@ -2,6 +2,7 @@ using Janzen.Pagination.EntityFrameworkCore.Engine;
 using Janzen.Pagination.EntityFrameworkCore.Like;
 
 using System.Linq.Expressions;
+using System.Reflection;
 
 namespace Janzen.Pagination.Tests;
 
@@ -12,8 +13,14 @@ namespace Janzen.Pagination.Tests;
 /// </summary>
 public sealed class ErrorCodeTests {
 
-	private static async Task<PaginateQueryException> Rejects(PaginateQuery request, PaginateConfig<Product>? config = null) {
-		return await Assert.ThrowsAsync<PaginateQueryException>(() => TestData.Products().AsQueryable().PageAsync<ProductDto>(request, config));
+	// The code of every rejection the tests of this instance provoked, which Every_code_has_a_producer reads.
+	private readonly HashSet<PaginateQueryError> _provoked = [];
+
+	private async Task<PaginateQueryException> Rejects(PaginateQuery request, PaginateConfig<Product>? config = null) {
+		var rejection = await Assert.ThrowsAsync<PaginateQueryException>(() => TestData.Products().AsQueryable().PageAsync<ProductDto>(request, config));
+
+		_provoked.Add(rejection.Code);
+		return rejection;
 	}
 
 	[Fact]
@@ -108,6 +115,7 @@ public sealed class ErrorCodeTests {
 			20
 		));
 
+		_provoked.Add(rejection.Code);
 		Assert.Equal(PaginateQueryError.FilterOperatorTypeMismatch, rejection.Code);
 
 	}
@@ -116,6 +124,7 @@ public sealed class ErrorCodeTests {
 	public async Task Value_conversion_rejections_are_coded() {
 		Assert.Equal(PaginateQueryError.ValueInvalid, (await Rejects(Query.Filter("rank", "$eq:abc"))).Code);
 		Assert.Equal(PaginateQueryError.ValueEmpty, (await Rejects(Query.Filter("rank", "$eq:"))).Code);
+		Assert.Equal(PaginateQueryError.ValueTypeNotSupported, (await Rejects(Query.Filter("tagsEq", "$eq:red"), ValueConversionTests.UnsupportedValueType)).Code);
 	}
 
 	[Fact]
@@ -157,10 +166,7 @@ public sealed class ErrorCodeTests {
 		Assert.Equal(PaginateQueryError.Unspecified, new PaginateQueryException("hand-built").Code);
 	}
 
-	/// <summary>
-	///     The eight codes no focused test above provokes, so the coverage assertion below has a producer for
-	///     every member rather than a list that happens to be complete today.
-	/// </summary>
+	/// <summary>The codes no focused test above provokes. The guard below fails when one of them is missing here.</summary>
 	[Fact]
 	public async Task The_remaining_codes_are_reachable() {
 
@@ -196,6 +202,7 @@ public sealed class ErrorCodeTests {
 			maxFilterValues: 100
 		));
 
+		_provoked.Add(unsupported.Code);
 		Assert.Equal(PaginateQueryError.FilterOperatorUnsupported, unsupported.Code);
 
 		Assert.Equal(PaginateQueryError.SearchTermTooShort, (await Rejects(new PaginateQuery { Search = "ab" }, guards)).Code);
@@ -226,62 +233,26 @@ public sealed class ErrorCodeTests {
 	/// <summary>
 	///     Every member of the enum is produced by something. <c>ValueTypeNotSupported</c> was declared,
 	///     documented and assigned nowhere for a whole release line, which no test could see because no test
-	///     asked the question — the instance was fixed, the class was not. A member added without a producer
-	///     fails here rather than shipping as dead public surface that cannot be removed after the next stable
-	///     release.
+	///     asked the question. The other tests of this class run here again and every code they really provoke is
+	///     recorded, so a member added without a producer fails here rather than shipping as dead public surface
+	///     that cannot be removed after the next stable release.
 	/// </summary>
 	[Fact]
-	public void Every_code_has_a_producer() {
+	public async Task Every_code_has_a_producer() {
 
-		var provoked = typeof(ErrorCodeTests)
+		// The attribute type is compared exactly, because TheoryAttribute derives from FactAttribute and a theory
+		// needs arguments this loop does not have. A code only a theory provokes is therefore reported as missing.
+		var tests = typeof(ErrorCodeTests)
 			.GetMethods()
-			.SelectMany(method => method.GetCustomAttributes(typeof(FactAttribute), inherit: false).Length > 0
-				? CodesAssertedBy(method.Name)
-				: []
-			)
-			.ToHashSet();
+			.Where(method => method.Name != nameof(Every_code_has_a_producer) && method.GetCustomAttribute<FactAttribute>()?.GetType() == typeof(FactAttribute));
 
-		// Asserted elsewhere and named here, so the guard counts them rather than pretending this class is the
-		// only place a code can be pinned: the connector one in FilterGrammarTests, the unsupported-type one in
-		// ValueConversionTests, each beside the message it belongs to.
-		provoked.Add(PaginateQueryError.FilterConnectorMisplaced);
-		provoked.Add(PaginateQueryError.ValueTypeNotSupported);
+		foreach (var test in tests) {
+			if (test.Invoke(this, null) is Task running) await running;
+		}
 
-		var declared = Enum.GetValues<PaginateQueryError>().Where(code => code != PaginateQueryError.Unspecified);
-
-		var orphaned = declared.Except(provoked).ToArray();
+		var orphaned = Enum.GetValues<PaginateQueryError>().Except(_provoked).Where(code => code != PaginateQueryError.Unspecified).ToArray();
 
 		Assert.True(orphaned.Length == 0, $"No test provokes: {string.Join(", ", orphaned)}. A code with no producer is dead public surface.");
-
-	}
-
-	// The map the assertion above rests on: which codes each test in this class provokes. Kept beside the tests
-	// rather than derived, because a code is provoked by a *request shape* and no reflection can read that.
-	private static PaginateQueryError[] CodesAssertedBy(string test) {
-
-		return test switch {
-			nameof(Paging_rejections_are_coded) => [PaginateQueryError.PageOutOfRange, PaginateQueryError.LimitOutOfRange],
-			nameof(The_offset_ceiling_has_its_own_code) => [PaginateQueryError.MaxOffsetExceeded],
-			nameof(An_unlimited_read_has_its_own_two_codes) => [PaginateQueryError.UnlimitedReadRequiresFirstPage, PaginateQueryError.UnlimitedReadTooLarge],
-			nameof(Sort_rejections_are_coded) => [PaginateQueryError.SortValueMalformed, PaginateQueryError.SortDirectionUnknown, PaginateQueryError.SortFieldNotConfigured],
-			nameof(Search_rejections_are_coded) => [PaginateQueryError.SearchFieldNotConfigured, PaginateQueryError.DuplicateSearchField],
-			nameof(Filter_rejections_are_coded) => [
-				PaginateQueryError.FilterFieldNotConfigured, PaginateQueryError.FilterCriterionMalformed,
-				PaginateQueryError.FilterOperatorUnknown, PaginateQueryError.FilterOperatorNotAllowed,
-				PaginateQueryError.FilterValueCountInvalid, PaginateQueryError.DuplicateFilterField
-			],
-			nameof(An_operator_that_does_not_fit_the_field_type_is_coded) => [PaginateQueryError.FilterOperatorTypeMismatch],
-			nameof(Value_conversion_rejections_are_coded) => [PaginateQueryError.ValueInvalid, PaginateQueryError.ValueEmpty],
-			nameof(The_pattern_length_guards_have_their_own_two_codes) => [PaginateQueryError.FilterPatternTooShort, PaginateQueryError.FilterPatternTooLong],
-			nameof(The_code_travels_with_the_message_it_belongs_to) => [PaginateQueryError.SortDirectionUnknown],
-			nameof(The_remaining_codes_are_reachable) => [
-				PaginateQueryError.TooManyFilterConditions, PaginateQueryError.TooManyFilterValues,
-				PaginateQueryError.FilterOperatorUnsupported, PaginateQueryError.SearchTermTooShort,
-				PaginateQueryError.SearchTermTooLong, PaginateQueryError.TooManySortFields,
-				PaginateQueryError.DuplicateSortField, PaginateQueryError.SearchNotConfigured
-			],
-			_ => []
-		};
 
 	}
 

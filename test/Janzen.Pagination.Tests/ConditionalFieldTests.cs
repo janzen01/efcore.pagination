@@ -66,13 +66,11 @@ public sealed class ConditionalFieldTests(SqliteFixture fixture) : IClassFixture
 
 	[Fact]
 	public async Task A_gated_search_field_is_rejected_exactly_like_an_unknown_one() {
-
 		string gated = await Rejects(Query.Search("discounted", "description"), Gated(allowed: false));
 		string unknown = await Rejects(Query.Search("discounted", "noSuchField"), Gated(allowed: false));
 
 		Assert.Equal("Search for field 'description' is not configured.", gated);
 		Assert.Equal("Search for field 'noSuchField' is not configured.", unknown);
-
 	}
 
 	[Fact]

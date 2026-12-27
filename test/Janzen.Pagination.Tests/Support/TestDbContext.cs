@@ -51,11 +51,7 @@ public sealed class SqliteFixture : IAsyncLifetime {
 
 	public TestDbContext CreateContext() { return new TestDbContext(_options); }
 
-	/// <summary>
-	///     A context that appends every executed command's SQL to <paramref name="executedSql" />. Only
-	///     <see cref="ComposerTests" /> needs it, to check the claim the composers rest on: that the query they hand
-	///     back unexecuted is the query the engine executes.
-	/// </summary>
+	/// <summary>A context that appends every executed command's SQL to <paramref name="executedSql" />.</summary>
 	public TestDbContext CreateLoggingContext(ICollection<string> executedSql) { return new TestDbContext(Options(builder => builder.LogTo(line => executedSql.Add(line), [RelationalEventId.CommandExecuted]))); }
 
 	/// <summary>
@@ -63,7 +59,10 @@ public sealed class SqliteFixture : IAsyncLifetime {
 	///     synchronously, so without this no <c>await</c> in the engine ever yields and a test about where its
 	///     continuations resume would pass whatever the engine did.
 	/// </summary>
-	public TestDbContext CreateYieldingContext(Task release) { return new TestDbContext(Options(builder => builder.AddInterceptors(new YieldingInterceptor(release)))); }
+	public TestDbContext CreateYieldingContext(Task release) { return CreateInterceptedContext(new YieldingInterceptor(release)); }
+
+	/// <summary>A context whose commands pass through <paramref name="interceptor" />.</summary>
+	public TestDbContext CreateInterceptedContext(IInterceptor interceptor) { return new TestDbContext(Options(builder => builder.AddInterceptors(interceptor))); }
 
 	// Every context of this fixture shares one connection and one warning policy; the variants only add to it.
 	private DbContextOptions<TestDbContext> Options(Action<DbContextOptionsBuilder<TestDbContext>>? extend = null) {

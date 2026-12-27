@@ -81,12 +81,10 @@ public sealed class ComparisonOperatorTests(SqliteFixture fixture) : IClassFixtu
 	[InlineData("maybeStatus", "$gte:Draft", new[] { 1, 2, 3, 4, 6, 7, 8 })]
 	[InlineData("maybeExternalId", "$gt:00000000-0000-0000-0000-000000000003", new[] { 4, 6, 7, 8 })]
 	public async Task A_range_on_a_nullable_type_leaves_out_the_row_with_no_value(string field, string criterion, int[] expected) {
-
 		var request = Query.Filter(field, criterion);
 
 		Assertions.HasIds(await Page(request), expected);
 		Assertions.HasIds(await TestData.Products().AsQueryable().PageAsync<ProductDto>(request, Config), expected);
-
 	}
 
 }

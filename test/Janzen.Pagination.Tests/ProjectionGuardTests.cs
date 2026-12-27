@@ -61,6 +61,28 @@ public sealed class TwoCtorDto {
 
 }
 
+/// <summary>Only its own factory can construct it, so the builder has no constructor to call.</summary>
+public sealed class NoPublicCtorDto {
+
+	private NoPublicCtorDto(int id) { Id = id; }
+
+	public int Id { get; }
+
+	public static NoPublicCtorDto Create(int id) { return new NoPublicCtorDto(id); }
+
+}
+
+/// <summary>Two properties whose names differ only in case, while constructor parameters are matched ignoring it.</summary>
+public sealed class CaseTwinRow {
+
+	public string Name { get; set; } = "";
+
+	public string name { get; set; } = "";
+
+}
+
+public sealed record CaseTwinDto(string Name);
+
 public class HiddenCodeBase {
 
 	public string Code { get; set; } = "";
@@ -183,6 +205,21 @@ public sealed class ProjectionGuardTests(OrphanFixture fixture) : IClassFixture<
 		string message = Rejects(() => PaginateProjectionBuilder.Build<Product, EmptyProjectionDto>());
 
 		Assert.Equal("Type 'EmptyProjectionDto' exposes no public constructor with parameters for automatic projection.", message);
+	}
+
+	[Fact]
+	public void A_target_without_a_public_constructor_is_refused() {
+		string message = Rejects(() => PaginateProjectionBuilder.Build<Product, NoPublicCtorDto>());
+
+		Assert.Equal("Type 'NoPublicCtorDto' does not expose a public constructor for automatic projection.", message);
+	}
+
+	[Fact]
+	public void A_source_with_two_members_that_differ_only_in_case_is_refused() {
+		// Taking either one would make the value the API returns depend on the order reflection lists them in.
+		string message = Rejects(() => PaginateProjectionBuilder.Build<CaseTwinRow, CaseTwinDto>());
+
+		Assert.Equal("Cannot automatically project 'CaseTwinRow' because source type 'CaseTwinRow' declares more than one public member named 'Name'.", message);
 	}
 
 	[Fact]

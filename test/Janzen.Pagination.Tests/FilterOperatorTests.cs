@@ -102,13 +102,11 @@ public sealed class FilterOperatorTests(SqliteFixture fixture) : IClassFixture<S
 	[InlineData("$not:$eq:a basic widget")]
 	[InlineData("$not:$ilike:widget")]
 	public async Task A_negated_comparison_matches_the_rows_with_no_value(string criterion) {
-
 		// Products 2 and 5 have no description. A bare SQL NOT would leave them out, because NOT NULL is not true.
 		var request = Query.Filter("description", criterion);
 
 		Assertions.HasIds(await Page(request), 2, 3, 4, 5, 6, 7, 8);
 		Assertions.HasIds(await TestData.Products().AsQueryable().PageAsync<ProductDto>(request), 2, 3, 4, 5, 6, 7, 8);
-
 	}
 
 	// --- string patterns -------------------------------------------------------------------------------
