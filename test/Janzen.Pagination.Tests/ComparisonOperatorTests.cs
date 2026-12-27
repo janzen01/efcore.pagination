@@ -21,6 +21,9 @@ public sealed class ComparisonOperatorTests(SqliteFixture fixture) : IClassFixtu
 		.Filterable("description", p => p.Description, Ranges)
 		.Filterable("externalId", p => p.ExternalId, Ranges)
 		.Filterable("status", p => p.Status, Ranges)
+		// Product 5 has no category, which makes it the row with no value.
+		.Filterable("maybeStatus", p => p.CategoryId == null ? (ProductStatus?)null : p.Status, Ranges)
+		.Filterable("maybeExternalId", p => p.CategoryId == null ? (Guid?)null : p.ExternalId, Ranges)
 	);
 
 	private async Task<PaginatedResponse<ProductDto>> Page(PaginateQuery request) {
@@ -72,6 +75,18 @@ public sealed class ComparisonOperatorTests(SqliteFixture fixture) : IClassFixtu
 		var page = await TestData.Products().AsQueryable().PageAsync<ProductDto>(Query.Filter("description", "$gt:a"), Config);
 
 		Assertions.HasIdsInAnyOrder(page, 1, 3, 4, 6, 7, 8);
+	}
+
+	[Theory]
+	[InlineData("maybeStatus", "$gte:Draft", new[] { 1, 2, 3, 4, 6, 7, 8 })]
+	[InlineData("maybeExternalId", "$gt:00000000-0000-0000-0000-000000000003", new[] { 4, 6, 7, 8 })]
+	public async Task A_range_on_a_nullable_type_leaves_out_the_row_with_no_value(string field, string criterion, int[] expected) {
+
+		var request = Query.Filter(field, criterion);
+
+		Assertions.HasIds(await Page(request), expected);
+		Assertions.HasIds(await TestData.Products().AsQueryable().PageAsync<ProductDto>(request, Config), expected);
+
 	}
 
 }

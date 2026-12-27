@@ -17,6 +17,8 @@ public sealed class ConditionalFieldTests(SqliteFixture fixture) : IClassFixture
 			.DefaultSortBy("status")
 			.DefaultSortBy("rank")
 			.WithTieBreaker(p => p.Id)
+			.Searchable("name", p => p.Name)
+			.Searchable("description", p => p.Description).When(allowed).ShowBadge("Admin", "language-admin")
 			.Filterable("rank", p => p.Rank, PaginateFilterOperator.Eq)
 			.Filterable("isFeatured", p => p.IsFeatured, PaginateFilterOperator.Eq)
 				.When(allowed).ShowBadge("Admin", "language-admin")
@@ -63,6 +65,33 @@ public sealed class ConditionalFieldTests(SqliteFixture fixture) : IClassFixture
 	}
 
 	[Fact]
+	public async Task A_gated_search_field_is_rejected_exactly_like_an_unknown_one() {
+
+		string gated = await Rejects(Query.Search("discounted", "description"), Gated(allowed: false));
+		string unknown = await Rejects(Query.Search("discounted", "noSuchField"), Gated(allowed: false));
+
+		Assert.Equal("Search for field 'description' is not configured.", gated);
+		Assert.Equal("Search for field 'noSuchField' is not configured.", unknown);
+
+	}
+
+	[Fact]
+	public async Task A_gated_search_field_is_left_out_of_the_default_search() {
+
+		// "discounted" appears only in the description of product 4, so a hit through the closed gate would tell
+		// the caller what the field holds.
+		var closed = await Page(Query.Search("discounted"), Gated(allowed: false));
+		var open = await Page(Query.Search("discounted"), Gated(allowed: true));
+
+		Assert.Empty(closed.Items);
+		Assert.Equal(["name"], closed.Meta.SearchBy);
+
+		Assertions.HasIds(open, 4);
+		Assert.Equal(["description", "name"], open.Meta.SearchBy.Order());
+
+	}
+
+	[Fact]
 	public void A_gated_field_stays_in_the_documented_metadata() {
 
 		var config = Gated(allowed: false);
@@ -71,6 +100,7 @@ public sealed class ConditionalFieldTests(SqliteFixture fixture) : IClassFixture
 		Assert.Equal("Admin", field.Badge?.Name);
 		Assert.Equal("language-admin", field.Badge?.CssClass);
 		Assert.Contains(config.SortableFields, f => f.Name == "status");
+		Assert.Contains(config.SearchableFields, f => f.Name == "description");
 
 	}
 

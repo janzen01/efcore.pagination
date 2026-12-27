@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+
 namespace Janzen.Pagination.Tests;
 
 /// <summary>The four entry points, and the rules the automatic projection follows when it builds a DTO.</summary>
@@ -152,6 +154,19 @@ public sealed class ProjectionTests(SqliteFixture fixture) : IClassFixture<Sqlit
 		// "Materializes the full entity" means its columns. Navigations are not included, so a mapper that
 		// needs them has to Include them on the source query first.
 		Assert.Equal(0, row.ReviewCount);
+
+	}
+
+	[Fact]
+	public async Task Map_reads_a_tracking_source_without_tracking_it() {
+
+		await using var context = fixture.CreateContext();
+
+		var page = await context.Products.AsTracking().PageMapAsync(Query.Filter("id", "$in:1,2"), p => p.Id);
+
+		// Tracked, an entity the projector changes would be written back by the caller's next SaveChanges.
+		Assert.Equal([1, 2], page.Items);
+		Assert.Empty(context.ChangeTracker.Entries());
 
 	}
 

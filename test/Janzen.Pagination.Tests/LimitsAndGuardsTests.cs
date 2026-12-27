@@ -45,6 +45,18 @@ public sealed class LimitsAndGuardsTests(SqliteFixture fixture) : IClassFixture<
 	}
 
 	[Fact]
+	public async Task An_offset_past_the_int_range_is_rejected() {
+
+		// In int arithmetic (int.MaxValue - 1) * 50 wraps to -100, which is under every ceiling.
+		string message = await Assertions.RejectsAsync(() =>
+			Products().PageAsync<ProductDto>(new PaginateQuery { Page = int.MaxValue, Limit = 50 }, Config(b => b.WithMaxOffset(100)))
+		);
+
+		Assert.Equal("Query parameter 'page' exceeds the allowed offset for this resource: at most 100 rows may be skipped.", message);
+
+	}
+
+	[Fact]
 	public async Task The_offset_guard_costs_no_query() {
 
 		List<string> executedSql = [];
@@ -74,6 +86,21 @@ public sealed class LimitsAndGuardsTests(SqliteFixture fixture) : IClassFixture<
 
 		Assert.Empty(page.Items);
 		Assert.Equal(8, page.Meta.TotalItems);
+	}
+
+	[Fact]
+	public async Task Without_the_guard_an_offset_past_the_int_range_is_answered_by_the_count_alone() {
+
+		List<string> executedSql = [];
+		await using var context = fixture.CreateLoggingContext(executedSql);
+
+		var page = await SqliteFixture.Products(context).PageAsync<ProductDto>(new PaginateQuery { Page = int.MaxValue, Limit = 50 }, Config(_ => { }));
+
+		// Wrapped to -100, the offset would not be past the last row, and the page query would run as well.
+		Assert.Empty(page.Items);
+		Assert.Equal(8, page.Meta.TotalItems);
+		Assert.Contains("COUNT(*)", Assert.Single(executedSql), StringComparison.Ordinal);
+
 	}
 
 	[Fact]
