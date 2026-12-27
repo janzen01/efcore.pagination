@@ -99,10 +99,13 @@ defaults below:
 .WithGuards(maxFilterValues: 500)     // large $in lists on this resource, everything else default
 ```
 
-::: warning `MaxFilterValues` is also an expression-tree depth
-`$contains` on a collection field folds one predicate per value into a left-leaning `AND` chain, so the
-guard's value **is** the depth of the tree the provider is handed. The default of 100 is far below every
-ceiling below; raising it a long way is not. Measured, one value count per process:
+::: warning Up to `11.0.0`, `MaxFilterValues` was also an expression-tree depth
+A value list no longer deepens the expression, whatever its length: `$in` and `$contains` on a collection hand
+the provider one flat list. What still adds a level each is a **criterion**, which `MaxFilterConditions` bounds.
+
+In `11.0.0` and earlier, `$contains` on a collection field folded one predicate per value into a left-leaning
+`AND` chain, so this guard's value **was** the depth of the tree the provider was handed. Measured on those
+versions, one value count per process:
 
 | `maxFilterValues` | SQLite | LINQ-to-Objects |
 |---:|---|---|
@@ -111,8 +114,8 @@ ceiling below; raising it a long way is not. Measured, one value count per proce
 | 10 000 | — | **`StackOverflowException` while compiling the expression, which kills the process** |
 
 The second one cannot be caught: .NET terminates on a stack overflow by design, so no handler, middleware or
-`try` block sees it. If you raise this guard past a few hundred, keep the value well inside your provider's
-limit and test the in-memory leg at the same number.
+`try` block sees it. On those versions, keep the value within a few hundred — and count the criteria in, because
+their chains add up: 20 criteria of 100 values each, which is what the defaults permit, already failed on SQLite.
 :::
 
 What each one actually counts is where the surprises live:
@@ -450,6 +453,8 @@ Filters the entity by a value on **any element** of a child collection, translat
 
 The first lambda selects the collection, the second selects the value on one element. The operator applies to
 that value inside the `Any`, so `$in:a,b` means *has an element matching a **or** b*.
+[`$not`](../query-string/#not-—-negation) applies there too: `$not:$eq:a` means *has an element other than a*, not
+*has no a*.
 
 Two criteria on the same `FilterableMany` field become **two independent `EXISTS` clauses**, so different
 elements may satisfy each — `?filter.tag=$eq:dotnet&filter.tag=$eq:efcore` matches an article carrying both

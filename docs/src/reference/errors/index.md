@@ -5,9 +5,7 @@ ASP.NET Core integration turns into `400 Bad Request` with `title: "Invalid quer
 `detail` — see [ASP.NET Core → Errors](/integrations/aspnetcore/#errors-as-problemdetails) for the wire shape.
 
 The messages are part of the published contract and are written to be safe to show a caller: they name the
-field and the operator, never a column, a table or an inner exception. **One row is the exception and says
-so** — `Filter 'x' does not support operator '$eq' for type 'T'.` names the CLR type, because the type is
-the only thing that identifies which registered type is missing an equality operator.
+field and the operator, never a column, a table or an inner exception.
 
 **Where a caller's own text is echoed back, only two messages sanitize it**: a value that failed conversion,
 and an unrecognized operator token. Both are truncated and stripped of control characters. Everything else —
@@ -126,7 +124,6 @@ only as engine-internal backstops and no query string reaches them.
 | `Filter 'x' requires at least one '$contains' value.` | `FilterValueCountInvalid` | `$contains:` on a collection field with an empty list | supply the values the collection must hold |
 | `Filter 'x' supports '$contains' only for string or collection fields.` | `FilterOperatorTypeMismatch` | `$contains` granted to a number, date, or enum field. Not reachable from a request: [`Build()`](../configuration/#filterable) refuses that declaration | use `$eq` or `$in` on a scalar |
 | `Filter 'x' supports string pattern operators only for string fields.` | `FilterOperatorTypeMismatch` | `$sw` or `$ilike` granted to a non-string field. Not reachable from a request: [`Build()`](../configuration/#filterable) refuses that declaration | pattern matching needs a `string` selector |
-| `Filter 'x' does not support operator '$eq' for type 'T'.` | `FilterOperatorTypeMismatch` | `$eq` against a type that defines no equality operator — a plain `struct` registered through [`PaginateTypeSupport`](/integrations/custom-types/), where the compiler writes none. A `record struct` gets one and is unaffected | use `$in`, which compares through `EqualityComparer<T>.Default`, or give the type an `==` operator |
 | `Filter 'x' does not support comparison operators for type 'T'.` | `FilterOperatorTypeMismatch` | `$lt`/`$lte`/`$gt`/`$gte`/`$btw` granted to a type with no ordering — `bool`, and any type registered through [`PaginateTypeSupport`](/integrations/custom-types/) that defines no comparison operators. Not reachable from a request: [`Build()`](../configuration/#filterable) refuses that declaration | there is nothing to order; use `$eq` or `$in`. Numbers, dates, `string`, `Guid`, and enums all compare — see [comparisons](../query-string/#lt-lte-gt-gte-—-comparisons) |
 | `Filter 'x' pattern must be at least N characters.` | `FilterPatternTooShort` | `$ilike`, `$sw` or a string `$contains` whose value is shorter than [`WithMinSearchLength`](../configuration/#withminsearchlength) — a zero-length one included | the same guard `search` obeys: those three emit the identical `LIKE` and are measured the same way |
 | `Filter 'x' pattern must not exceed N characters.` | `FilterPatternTooLong` | the same three operators with a value longer than `MaxSearchLength` | shorten the pattern, or raise the ceiling with [`WithGuards`](../configuration/#withguards) |

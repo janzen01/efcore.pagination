@@ -8,7 +8,7 @@ namespace Janzen.Pagination.Tests;
 ///     <c>reference/query-string/</c> promises "one cached plan, whatever the list contains".
 ///     <para>
 ///         It had no test. Reducing <c>ToDatabaseParameter</c> to <c>return value;</c> — the one line that
-///         disarms all four wrap sites — kept the whole suite green while every value became a literal, because
+///         disarms every wrap site — kept the whole suite green while every value became a literal, because
 ///         nothing asserts on the emitted SQL except the composer's own composed-equals-executed comparison,
 ///         where both sides move together. The symptom on a consumer's server is not an error but a plan cache
 ///         growing one entry per distinct value.
@@ -53,6 +53,15 @@ public sealed class ParameterizationTests(SqliteFixture fixture) : IClassFixture
 		Assert.Contains("json_each(@", sql, StringComparison.Ordinal);
 		Assert.DoesNotContain("IN (1, 2, 3)", sql, StringComparison.Ordinal);
 
+	}
+
+	[Fact]
+	public void A_contains_filter_on_a_collection_expands_one_parameter() {
+		string sql = StatementFor(Query.Filter("tags", "$contains:red,small"));
+
+		Assert.Contains("json_each(@", sql, StringComparison.Ordinal);
+		Assert.DoesNotContain("'red'", sql, StringComparison.Ordinal);
+		Assert.Equal(1, sql.Count(character => character == '@'));
 	}
 
 	[Theory]

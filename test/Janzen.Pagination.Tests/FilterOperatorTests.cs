@@ -157,6 +157,14 @@ public sealed class FilterOperatorTests(SqliteFixture fixture) : IClassFixture<S
 	}
 
 	[Fact]
+	public async Task Contains_on_a_collection_answers_at_the_default_guards() {
+		// 20 criteria of 100 values each, which is what the default guards let one request carry.
+		string criterion = "$contains:" + string.Join(',', Enumerable.Repeat("red,small", 50));
+
+		Assertions.HasIds(await Page(Query.Filter("tags", [.. Enumerable.Repeat(criterion, 20)])), 1);
+	}
+
+	[Fact]
 	public async Task Contains_needs_at_least_one_value() {
 		Assert.Equal("Filter 'tags' requires at least one '$contains' value.", await Rejects(Query.Filter("tags", "$contains:")));
 	}
@@ -201,6 +209,21 @@ public sealed class FilterOperatorTests(SqliteFixture fixture) : IClassFixture<S
 	public async Task Repeating_a_collection_filter_ands_the_existence_checks() {
 		// "has a review by ann" AND "has a review by bob" -- two EXISTS clauses, not one element matching both.
 		Assertions.HasIds(await Page(Query.Filter("reviewer", "$eq:ann", "$eq:bob")), 1);
+	}
+
+	[Theory]
+	[InlineData("$not:$eq:ann", new[] { 1 })]
+	[InlineData("$not:$in:ann,bob", new[] { 1 })]
+	[InlineData("$not:$eq:nobody", new[] { 1, 2 })]
+	public async Task Negating_a_collection_filter_negates_it_for_the_element(string criterion, int[] expected) {
+
+		// "Has a review by someone else", not "has no review by ann": product 1 is reviewed by ann and matches, and
+		// products 3 to 8 have no review at all, so nothing about them can.
+		var request = Query.Filter("reviewer", criterion);
+
+		Assertions.HasIds(await Page(request), expected);
+		Assertions.HasIds(await TestData.Products().AsQueryable().PageAsync<ProductDto>(request), expected);
+
 	}
 
 	[Fact]

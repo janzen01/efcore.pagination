@@ -273,7 +273,9 @@ WHERE "p"."Status" = @p
 #### `$in` — one of
 
 Comma-separated. On SQLite the list arrives as a single JSON parameter rather than an inlined `IN (…)`, which
-is exactly the point of parameterizing: one cached plan, whatever the list contains.
+is exactly the point of parameterizing: one cached plan, whatever the list contains. `TimeOnly` and `TimeSpan`
+are the exception and send one parameter per value, for a reason given in
+[Performance](/recipes/performance/#index-what-you-exposed-not-what-you-query).
 
 ```http
 ?filter.status=$in:Active,Draft
@@ -345,23 +347,26 @@ pattern behavior on, and even there the ASCII-only limit above applies.
 
 #### `$contains` on a collection — set containment
 
-On a collection field, `$contains` means the collection holds **all** the listed values, so each value becomes
-its own `AND`-ed predicate:
-
-```http
-?filter.tags=$contains:red
-```
-```sql
-WHERE @p IN (SELECT "t"."value" FROM json_each("p"."Tags") AS "t")
-```
+On a collection field, `$contains` means the collection holds **all** the listed values. The list arrives as a
+single parameter, as it does for `$in`, and the predicate asks that no listed value is missing. A few value types
+projected from a navigation send one parameter per value instead; which ones, and why, is in
+[Performance](/recipes/performance/#index-what-you-exposed-not-what-you-query).
 
 ```http
 ?filter.tags=$contains:red,small
 ```
 ```sql
-WHERE @p  IN (SELECT "t"."value"  FROM json_each("p"."Tags") AS "t")
-  AND @p1 IN (SELECT "t0"."value" FROM json_each("p"."Tags") AS "t0")
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM json_each(@p) AS "p0"
+    WHERE "p0"."value" NOT IN (
+        SELECT "t"."value"
+        FROM json_each("p"."Tags") AS "t"
+    ) OR "p0"."value" IS NULL)
 ```
+
+That is SQLite. On a PostgreSQL array column the same request is `@p <@ p."Tags"`; what an index can do with
+either form is in [Performance](/recipes/performance/#index-what-you-exposed-not-what-you-query).
 
 An empty list is `400 Filter 'x' requires at least one '$contains' value.`, and `$contains` on a scalar
 non-string field is `400 Filter 'x' supports '$contains' only for string or collection fields.`
@@ -448,11 +453,26 @@ Negates the single criterion it prefixes, and the negation reaches the SQL rathe
 ?filter.deletedAt=$not:$null             → WHERE "p"."DeletedAt" IS NOT NULL
 ```
 
-**A `NULL` row matches `$not:<anything>`.** The negation is applied to the whole criterion, null guard
-included, so `?filter.deletedBy=$not:$eq:ann` reads as "deleted by someone other than ann" and also returns
-every row that was never deleted at all. Both legs agree on this, which is why no test comparing them can
-reveal it. When that is not what you want, combine the negation with `$not:$null` on the same field, or
-filter the nullable key instead of the joined value.
+**A `NULL` row matches `$not:<anything>`.** On a field that is not a `FilterableMany` one, the negation is
+applied to the whole criterion, null guard included, so `?filter.deletedBy=$not:$eq:ann` reads as "deleted by
+someone other than ann" and also returns every row that was never deleted at all. Both legs agree on this,
+which is why no test comparing them can reveal it. When that is not what you want, combine the negation with
+`$not:$null` on the same field, or filter the nullable key instead of the joined value.
+
+**On a field declared with `FilterableMany` the negation applies to the element, not to the whole criterion.**
+It stays inside the `EXISTS`, whichever operator it prefixes:
+
+```http
+?filter.reviewer=$not:$eq:ann
+```
+```sql
+WHERE EXISTS (SELECT 1 FROM "Reviews" AS "r" WHERE "p"."Id" = "r"."ProductId" AND "r"."Reviewer" <> @p)
+```
+
+That reads as "has a review by someone other than ann". A product reviewed by both ann and bob matches, and a
+product without reviews never does. It does **not** mean "has no review by ann", and there is no operator for
+that. An element whose value is `NULL` counts as "not ann", and adding `$not:$null` does not rule it out: each
+criterion is an `EXISTS` of its own, and a different element may satisfy the second one.
 
 Repeating a modifier does **not** accumulate it: `$not:$not:$eq:x` is a single negation, not a double one,
 and `$and:$or:` is last-wins. A client that negates a criterion by wrapping its string in `$not:` therefore
