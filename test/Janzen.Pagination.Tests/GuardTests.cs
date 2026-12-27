@@ -18,6 +18,7 @@ public sealed class GuardTests(SqliteFixture fixture) : IClassFixture<SqliteFixt
 			.Searchable("name", p => p.Name)
 			.Filterable("id", p => p.Id, PaginateFilterOperator.In, PaginateFilterOperator.Eq)
 			.Filterable("rank", p => p.Rank, PaginateFilterOperator.Eq, PaginateFilterOperator.GreaterThan)
+			.Filterable("name", p => p.Name, PaginateFilterOperator.ILike)
 		);
 	}
 
@@ -125,6 +126,14 @@ public sealed class GuardTests(SqliteFixture fixture) : IClassFixture<SqliteFixt
 	}
 
 	[Fact]
+	public async Task Exactly_the_allowed_number_of_filter_conditions_runs() {
+		await using var context = fixture.CreateContext();
+		var page = await SqliteFixture.Products(context).PageAsync<ProductDto>(Query.Filter("id", "$eq:1", "$or:$eq:2"), WithGuards(maxFilterConditions: 2));
+
+		Assertions.HasIds(page, 1, 2);
+	}
+
+	[Fact]
 	public async Task Filter_conditions_are_counted_across_fields_not_per_field() {
 
 		var request = new PaginateQuery {
@@ -144,8 +153,28 @@ public sealed class GuardTests(SqliteFixture fixture) : IClassFixture<SqliteFixt
 	}
 
 	[Fact]
+	public async Task Exactly_the_allowed_number_of_sort_fields_runs() {
+		await using var context = fixture.CreateContext();
+		var page = await SqliteFixture.Products(context).PageAsync<ProductDto>(Query.Sort("rank:DESC", "id:ASC"), WithGuards(maxSortFields: 2));
+
+		Assertions.HasIds(page, 8, 7, 6, 5, 4, 3, 2, 1);
+	}
+
+	[Fact]
 	public async Task Too_long_a_search_term_is_rejected() {
 		Assert.Equal("Search term must not exceed 3 characters.", await Rejects(Query.Search("abcd"), WithGuards(maxSearchLength: 3)));
+	}
+
+	[Fact]
+	public async Task A_term_and_a_pattern_of_exactly_the_allowed_length_run() {
+
+		await using var context = fixture.CreateContext();
+		var products = SqliteFixture.Products(context);
+		var config = WithGuards(maxSearchLength: 6);
+
+		Assertions.HasIds(await products.PageAsync<ProductDto>(Query.Search("widget"), config), 1);
+		Assertions.HasIds(await products.PageAsync<ProductDto>(Query.Filter("name", "$ilike:widget"), config), 1);
+
 	}
 
 	[Fact]

@@ -40,12 +40,7 @@ public sealed class SqliteFixture : IAsyncLifetime {
 		_connection = new SqliteConnection("Filename=:memory:");
 		await _connection.OpenAsync();
 
-		_options = new DbContextOptionsBuilder<TestDbContext>()
-			.UseSqlite(_connection)
-			// Price exists for equality only; SQLite compares decimals lexically, so nothing orders or
-			// ranges over it and the warning about that is noise here.
-			.ConfigureWarnings(w => w.Ignore(SqliteEventId.CompositeKeyWithValueGeneration))
-			.Options;
+		_options = Options();
 
 		await using var context = CreateContext();
 		await context.Database.EnsureCreatedAsync();
@@ -56,37 +51,30 @@ public sealed class SqliteFixture : IAsyncLifetime {
 
 	public TestDbContext CreateContext() { return new TestDbContext(_options); }
 
-	/// <summary>
-	///     A context that appends every executed command's SQL to <paramref name="executedSql" />. Only
-	///     <see cref="ComposerTests" /> needs it, to check the claim the composers rest on: that the query they hand
-	///     back unexecuted is the query the engine executes.
-	/// </summary>
-	public TestDbContext CreateLoggingContext(ICollection<string> executedSql) {
-
-		var options = new DbContextOptionsBuilder<TestDbContext>()
-			.UseSqlite(_connection)
-			.ConfigureWarnings(w => w.Ignore(SqliteEventId.CompositeKeyWithValueGeneration))
-			.LogTo(line => executedSql.Add(line), [RelationalEventId.CommandExecuted])
-			.Options;
-
-		return new TestDbContext(options);
-
-	}
+	/// <summary>A context that appends every executed command's SQL to <paramref name="executedSql" />.</summary>
+	public TestDbContext CreateLoggingContext(ICollection<string> executedSql) { return new TestDbContext(Options(builder => builder.LogTo(line => executedSql.Add(line), [RelationalEventId.CommandExecuted]))); }
 
 	/// <summary>
 	///     A context whose commands wait for <paramref name="release" /> before they run. SQLite's async API completes
 	///     synchronously, so without this no <c>await</c> in the engine ever yields and a test about where its
 	///     continuations resume would pass whatever the engine did.
 	/// </summary>
-	public TestDbContext CreateYieldingContext(Task release) {
+	public TestDbContext CreateYieldingContext(Task release) { return CreateInterceptedContext(new YieldingInterceptor(release)); }
 
-		var options = new DbContextOptionsBuilder<TestDbContext>()
+	/// <summary>A context whose commands pass through <paramref name="interceptor" />.</summary>
+	public TestDbContext CreateInterceptedContext(IInterceptor interceptor) { return new TestDbContext(Options(builder => builder.AddInterceptors(interceptor))); }
+
+	// Every context of this fixture shares one connection and one warning policy; the variants only add to it.
+	private DbContextOptions<TestDbContext> Options(Action<DbContextOptionsBuilder<TestDbContext>>? extend = null) {
+
+		var builder = new DbContextOptionsBuilder<TestDbContext>()
 			.UseSqlite(_connection)
-			.ConfigureWarnings(w => w.Ignore(SqliteEventId.CompositeKeyWithValueGeneration))
-			.AddInterceptors(new YieldingInterceptor(release))
-			.Options;
+			// Price exists for equality only; SQLite compares decimals lexically, so nothing orders or
+			// ranges over it and the warning about that is noise here.
+			.ConfigureWarnings(w => w.Ignore(SqliteEventId.CompositeKeyWithValueGeneration));
 
-		return new TestDbContext(options);
+		extend?.Invoke(builder);
+		return builder.Options;
 
 	}
 

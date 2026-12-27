@@ -16,6 +16,19 @@ public sealed class SortingTests(SqliteFixture fixture) : IClassFixture<SqliteFi
 		.Filterable("id", p => p.Id, PaginateFilterOperator.Eq)
 	);
 
+	/// <summary>
+	///     The default sort runs against the tie-breaker, so the page order tells whether the default applied.
+	///     <c>TestData.Config</c> cannot tell: it sorts by ascending rank by default, and its tie-breaker alone
+	///     gives the same order.
+	/// </summary>
+	private readonly static PaginateConfig<Product> RankDescendingByDefault = PaginateConfig<Product>.Create(b => b
+		.WithLimits(50, 50)
+		.Sortable("status", p => p.Status)
+		.Sortable("rank", p => p.Rank)
+		.DefaultSortBy("rank", PaginateSortDirection.Desc)
+		.WithTieBreaker(p => p.Id)
+	);
+
 	private async Task<PaginatedResponse<ProductDto>> Page(PaginateQuery request, PaginateConfig<Product>? config = null) {
 		await using var context = fixture.CreateContext();
 		return await SqliteFixture.Products(context).PageAsync<ProductDto>(request, config);
@@ -78,14 +91,20 @@ public sealed class SortingTests(SqliteFixture fixture) : IClassFixture<SqliteFi
 
 	[Fact]
 	public async Task Defaults_apply_when_the_request_sorts_by_nothing() {
-		Assertions.HasIds(await Page(new PaginateQuery { Limit = Query.All }), 1, 2, 3, 4, 5, 6, 7, 8);
+		// With the default ignored, the tie-breaker alone would order the page: 1, 2, 3, 4, 5, 6, 7, 8.
+		Assertions.HasIds(await Page(new PaginateQuery { Limit = Query.All }, RankDescendingByDefault), 8, 7, 6, 5, 4, 3, 2, 1);
 	}
 
 	[Fact]
 	public async Task A_requested_sort_replaces_the_defaults_rather_than_extending_them() {
-		// Products 1 and 2 are the only reviewed ones; the rest tie at zero and fall to the tie-breaker.
-		// Under the default rank sort this would be 1..8, so the defaults demonstrably did not apply.
-		Assertions.HasIds(await Page(Query.Sort("reviewCount:DESC")), 1, 2, 3, 4, 5, 6, 7, 8);
+		// Extended by the default, the products of one status would come by descending rank: 5, 3, 8, 7, 4, 2, 1, 6.
+		Assertions.HasIds(await Page(Query.Sort("status:ASC"), RankDescendingByDefault), 3, 5, 1, 2, 4, 7, 8, 6);
+	}
+
+	[Fact]
+	public async Task A_sort_over_a_collection_count_is_translated() {
+		// Product 1 has three reviews and product 2 has one; the rest tie at zero and fall to the tie-breaker.
+		Assertions.HasIds(await Page(Query.Sort("reviewCount:ASC")), 3, 4, 5, 6, 7, 8, 2, 1);
 	}
 
 	[Fact]

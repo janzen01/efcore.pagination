@@ -266,54 +266,47 @@ const fail = (lines) => {
 	process.exit(1)
 }
 
-// NTFS keeps a directory's existing name through `mkdirSync({ recursive: true })`, so after a case-only
-// rename in docs/src the listing still returns the old spelling while `written` holds the new one. Compared
-// exactly, prune then deleted the very file this run had just written -- the page vanished from the archive
-// and the build died on the sidebar link to it. Compare the way the filesystem does.
-//
-// Known ceiling: the surviving file keeps the old directory's spelling, so the local archive serves it at the
-// old-cased URL. Invisible on Windows, and CI builds the archive from git where the spelling is right; the
-// full fix is renaming the directory, which is more than the defect is worth. `rm -rf docs/archive` clears it.
-const sameFile = process.platform === 'win32'
-	? (path) => path.toLowerCase()
-	: (path) => path
+const prune = (dir, files) => {
+	if (!existsSync(dir)) return
+	for (const entry of readdirSync(dir, { withFileTypes: true })) {
+		const path = join(dir, entry.name)
+		if (!entry.isDirectory()) {
+			if (!files.has(path)) rmSync(path)
+			continue
+		}
+		prune(path, files)
+		if (readdirSync(path).length === 0) rmSync(path, { recursive: true })
+	}
+}
 
 /**
- * The archive writer: idempotent writes plus a prune of whatever the run did not produce. Together they are
- * what lets the dev server re-run this on every save -- an unchanged page costs nothing, and a page renamed or
- * deleted in docs/src cannot linger in an archived copy and keep being published at its frozen URL.
+ * Makes `dir` hold exactly `files`, a map of path to contents, and returns the paths it wrote. A file is written only
+ * when its bytes changed, and whatever is not in the map goes. That is what lets the dev server re-run this on every
+ * save: an unchanged page costs nothing, and a page renamed or deleted in docs/src cannot linger in an archived copy
+ * and keep being published at its frozen URL.
+ *
+ * The prune comes first. NTFS and APFS keep the old spelling of a name that is written again in another case, so a
+ * page written before the old one is gone would land under the old name, and the prune would then delete it.
  */
-export const archiveWriter = () => {
-	const written = new Set()
+export const writeArchive = (dir, files) => {
+	prune(dir, files)
 
-	const write = (target, contents) => {
-		written.add(sameFile(target))
-		if (existsSync(target) && readFileSync(target).equals(contents)) return false
-		mkdirSync(dirname(target), { recursive: true })
-		writeFileSync(target, contents)
-		return true
+	const written = []
+
+	for (const [path, contents] of files) {
+		if (existsSync(path) && readFileSync(path).equals(contents)) continue
+		mkdirSync(dirname(path), { recursive: true })
+		writeFileSync(path, contents)
+		written.push(path)
 	}
 
-	const prune = (dir) => {
-		if (!existsSync(dir)) return
-		for (const entry of readdirSync(dir, { withFileTypes: true })) {
-			const path = join(dir, entry.name)
-			if (!entry.isDirectory()) {
-				if (!written.has(sameFile(path))) rmSync(path)
-				continue
-			}
-			prune(path)
-			if (readdirSync(path).length === 0) rmSync(path, { recursive: true })
-		}
-	}
-
-	return { write, prune, written }
+	return written
 }
 
 const main = () => {
 
 	const excluded = configuredSrcExclude()
-	const { write, prune, written } = archiveWriter()
+	const files = new Map()
 
 	const found = []
 	const sources = []
@@ -352,7 +345,7 @@ const main = () => {
 			const target = join(archive, segment, path)
 
 			if (!path.endsWith('.md')) {
-				write(target, contents)
+				files.set(target, contents)
 				continue
 			}
 
@@ -367,14 +360,14 @@ const main = () => {
 			report(siteAbsolute(text), 'absolute site URL')
 			report(leaked(rewritten, segment), 'still unversioned')
 
-			write(target, Buffer.from(rewritten, 'utf8'))
+			files.set(target, Buffer.from(rewritten, 'utf8'))
 
 		}
 
 	}
 
-	// Pruning the whole archive rather than each segment is what drops a segment that has left the manifest.
-	prune(archive)
+	// The whole archive rather than each segment, which is what drops a segment that has left the manifest.
+	writeArchive(archive, files)
 
 	if (found.length > 0) {
 		fail([
@@ -389,7 +382,7 @@ const main = () => {
 	}
 
 	const built = sources.join(', ')
-	const pages = [...written].filter((file) => file.endsWith('.md')).length
+	const pages = [...files.keys()].filter((file) => file.endsWith('.md')).length
 
 	console.log(`Archived ${pages} pages across ${versions.length} versions (${built}).`)
 

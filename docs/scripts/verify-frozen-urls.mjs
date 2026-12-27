@@ -30,7 +30,8 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, dirname, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const docs = join(dirname(fileURLToPath(import.meta.url)), '..')
+// The argument is there for scripts/verify.test.mjs, which points this at a fixture.
+const docs = process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..')
 const root = join(docs, '..')
 const dist = join(docs, '.dist')
 

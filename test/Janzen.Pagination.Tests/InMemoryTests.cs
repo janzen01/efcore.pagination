@@ -72,6 +72,16 @@ public sealed class InMemoryTests {
 	}
 
 	[Fact]
+	public async Task A_null_collection_matches_nothing_in_memory() {
+		// Ann reviewed products 1 and 2, so the missing collection is what leaves product 1 out.
+		var products = TestData.Products();
+		products[0].Reviews = null!;
+
+		Assertions.HasIds(await products.AsQueryable().PageAsync<ProductDto>(Query.Filter("reviewer", "$eq:ann")), 2);
+		Assertions.HasIds(await products.AsQueryable().PageAsync<ProductDto>(Query.Filter("reviewer", "$not:$eq:zoe")), 2);
+	}
+
+	[Fact]
 	public async Task Invalid_input_is_still_rejected_without_a_database() {
 		Assert.Equal(
 			"Filter 'rank' does not support operator '$ilike'.",
