@@ -12,7 +12,8 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 
 using NodaTime;
-using NodaTime.Text;
+
+using System.Globalization;
 
 namespace Janzen.Pagination.Tests.AspNetCore;
 
@@ -24,12 +25,36 @@ public sealed class RejectionLogTests {
 
 	public enum Pipeline { Mvc, MinimalApi }
 
-	public sealed record Visit(int Id, LocalDate Day, List<string> Tags);
+	public sealed record Visit(int Id, LocalDate Day, List<string> Tags, Level Level);
+
+	/// <summary>Declared here because a parser registration is process-wide and cannot be undone.</summary>
+	public sealed record Level(int Value);
+
+	private sealed class UnreadableException : FormatException {
+
+		public override string Message => throw new NotSupportedException();
+
+	}
+
+	private static object ParseLevel(string value) {
+
+		if (value.StartsWith("unreadable", StringComparison.Ordinal)) throw new UnreadableException();
+		if (value == "top") throw new PaginateQueryException("Pick one of:\n- 1\n- 5", new FormatException());
+
+		try {
+			int level = int.Parse(value, CultureInfo.InvariantCulture);
+			return level <= 5 ? new Level(level) : throw new ArgumentOutOfRangeException(nameof(value), level, "The highest level is 5.");
+		} catch (FormatException exception) {
+			throw new ArgumentException($"'{value}' is not a level.", exception);
+		}
+
+	}
 
 	// Lazy, because the NodaTime registration has to land before the configuration is built.
 	private readonly static Lazy<PaginateConfig<Visit>> Config = new(() => {
 
 		PaginateNodaTime.Register();
+		PaginateTypeSupport.RegisterValueParser(typeof(Level), ParseLevel);
 
 		return PaginateConfig<Visit>.Create(b => b
 			.WithLimits(50, 50)
@@ -37,6 +62,7 @@ public sealed class RejectionLogTests {
 			.Filterable("id", v => v.Id, PaginateFilterOperator.Eq)
 			.Filterable("day", v => v.Day, PaginateFilterOperator.Eq)
 			.Filterable("tags", v => v.Tags, PaginateFilterOperator.Eq)
+			.Filterable("level", v => v.Level, PaginateFilterOperator.Eq)
 		);
 
 	});
@@ -97,18 +123,101 @@ public sealed class RejectionLogTests {
 	}
 
 	/// <summary>
-	///     The inner exception belongs to the parser and quotes the value as it was sent, line breaks included,
-	///     while the outer message is stripped of them. The documentation tells a reader to escape the entry
-	///     because of this difference.
+	///     A line break in the request must not start a line of its own in a plain-text log, whether the engine quotes
+	///     it (a field name) or the parser does (a value). Everything else the entry says stays readable.
+	/// </summary>
+	[Theory]
+	[InlineData(Pipeline.Mvc, "x\r\nforged", "$eq:1", "Filter for field 'xforged' is not configured.", null)]
+	[InlineData(Pipeline.MinimalApi, "x\r\nforged", "$eq:1", "Filter for field 'xforged' is not configured.", null)]
+	[InlineData(Pipeline.Mvc, "id", "$eq:x\r\nforged", "Value 'xforged' is not valid for 'id'.", "System.FormatException: The input string 'xforged'")]
+	[InlineData(Pipeline.MinimalApi, "id", "$eq:x\r\nforged", "Value 'xforged' is not valid for 'id'.", "System.FormatException: The input string 'xforged'")]
+	[InlineData(Pipeline.Mvc, "day", "$eq:x\r\nforged", "Value 'xforged' is not a valid local date.", "NodaTime.Text.UnparsableValueException: ")]
+	[InlineData(Pipeline.MinimalApi, "day", "$eq:x\r\nforged", "Value 'xforged' is not a valid local date.", "NodaTime.Text.UnparsableValueException: ")]
+	[InlineData(Pipeline.Mvc, "level", "$eq:x\r\nforged", "Value 'xforged' is not valid for 'level'.", "System.ArgumentException: 'xforged' is not a level.")]
+	[InlineData(Pipeline.MinimalApi, "level", "$eq:x\r\nforged", "Value 'xforged' is not valid for 'level'.", "System.ArgumentException: 'xforged' is not a level.")]
+	public async Task A_line_break_in_the_request_starts_no_line_in_the_log(Pipeline pipeline, string field, string criterion, string message, string? cause) {
+
+		var rejection = await RejectionOf(field, criterion);
+		var logged = Assert.IsType<PaginateQueryException>((await EntryFor(pipeline, rejection)).Exception);
+		string text = logged.ToString();
+
+		Assert.Equal(message, logged.Message);
+		Assert.Equal(rejection.Code, logged.Code);
+		Assert.All(text.Split('\n'), line => Assert.Matches("^(Janzen\\.| ---> |   at |   --- |--- |\r?$)", line));
+
+		// The causes keep their type, their order, and the place they were thrown at.
+		for (Exception? original = rejection, copy = logged; original is not null; original = original.InnerException, copy = copy.InnerException) {
+			Assert.NotNull(copy);
+			Assert.Contains($"{original.GetType()}: ", text, StringComparison.Ordinal);
+			if (original.StackTrace is { } stackTrace) Assert.Contains(stackTrace, copy.StackTrace, StringComparison.Ordinal);
+		}
+
+		if (cause is null) Assert.Null(logged.InnerException);
+		else Assert.Contains(cause, text, StringComparison.Ordinal);
+
+	}
+
+	/// <summary>
+	///     The line break here is .NET's own or the parser's, and the value held none, so the entry carries the
+	///     exception itself, not a copy of it.
+	/// </summary>
+	[Theory]
+	[InlineData(Pipeline.Mvc, "$eq:9")]
+	[InlineData(Pipeline.MinimalApi, "$eq:9")]
+	[InlineData(Pipeline.Mvc, "$eq:top")]
+	[InlineData(Pipeline.MinimalApi, "$eq:top")]
+	public async Task A_rejection_that_breaks_its_own_line_is_logged_as_it_is(Pipeline pipeline, string criterion) {
+
+		var rejection = await RejectionOf("level", criterion);
+
+		Assert.Contains('\n', rejection.Message + rejection.InnerException?.Message);
+		Assert.Same(rejection, (await EntryFor(pipeline, rejection)).Exception);
+
+	}
+
+	/// <summary>
+	///     An application can reject a request with this exception itself, or wrap the engine's. Nothing tells then
+	///     whose the line breaks are, so none of them reaches the log.
 	/// </summary>
 	[Theory]
 	[InlineData(Pipeline.Mvc)]
 	[InlineData(Pipeline.MinimalApi)]
-	public async Task The_logged_cause_quotes_the_value_as_it_was_sent(Pipeline pipeline) {
-		var entry = await EntryFor(pipeline, await RejectionOf("day", "$eq:x\r\nforged"));
+	public async Task A_rejection_the_application_built_starts_no_line_in_the_log(Pipeline pipeline) {
 
-		Assert.Equal("Value 'xforged' is not a valid local date.", entry.Exception!.Message);
-		Assert.Contains("x\r\nforged", Assert.IsType<UnparsableValueException>(entry.Exception.InnerException).Message, StringComparison.Ordinal);
+		var wrapped = await RejectionOf("id", "$eq:x\r\nforged");
+
+		foreach (var rejection in new PaginateQueryException[] {
+			new("Bad tenant.", new FormatException("'x\r\nforged' is not a tenant.")),
+			new(wrapped.Message, wrapped) { Code = wrapped.Code }
+		}) {
+			string text = (await EntryFor(pipeline, rejection)).Exception!.ToString();
+			Assert.Contains("'xforged'", text, StringComparison.Ordinal);
+			Assert.DoesNotContain("\nforged", text, StringComparison.Ordinal);
+		}
+
+		var warning = await EntryFor(pipeline, new PaginateQueryException("No parser for 'x\r\nforged'.") { Code = PaginateQueryError.ValueTypeNotSupported });
+		Assert.StartsWith("No parser for 'xforged'.", warning.Message, StringComparison.Ordinal);
+
+	}
+
+	/// <summary>A cause is a consumer's exception, so nothing reads it for an entry nobody writes.</summary>
+	[Theory]
+	[InlineData(Pipeline.Mvc)]
+	[InlineData(Pipeline.MinimalApi)]
+	public async Task A_cause_is_not_read_when_debug_entries_are_off(Pipeline pipeline) {
+
+		var log = new CapturingLoggerProvider();
+		var services = new ServiceCollection();
+		services.AddLogging(logging => logging.AddProvider(log).SetMinimumLevel(LogLevel.Information));
+		services.AddControllers();
+		await using var provider = services.BuildServiceProvider();
+
+		var rejection = await RejectionOf("level", "$eq:unreadable\nforged");
+
+		Assert.IsType<UnreadableException>(rejection.InnerException);
+		Assert.Equal("Value 'unreadableforged' is not valid for 'level'.", await HandleAsync(pipeline, provider, rejection));
+		Assert.Empty(log.Entries);
+
 	}
 
 	/// <summary>

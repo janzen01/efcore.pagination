@@ -56,7 +56,8 @@ query parameters) was supplied — the ASP.NET Core package builds one from `Htt
 (`previous` on the first page, `next` on the last) is `null` and stays in the payload as `null`.
 
 `Meta` carries the counters plus `hasPreviousPage` / `hasNextPage` and an echo of the **effective** request —
-`sortBy`, `search`, `searchBy`, `filter` after the config's defaults have been applied. That is what a grid
+`sortBy`, `search`, `searchBy`, `filter` after the config's defaults have been applied; `searchBy` stays empty
+under `IgnoreSearchByInQueryParam()`. That is what a grid
 header needs: a request that sent no `sortBy` still gets `"sortBy": ["name:ASC"]` back, because only the
 server knows where `DefaultSortBy` landed. See
 [Response contract](https://janzen01.github.io/efcore.pagination/v11.0.x/reference/response/).

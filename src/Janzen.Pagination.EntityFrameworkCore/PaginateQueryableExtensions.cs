@@ -121,7 +121,7 @@ public static class PaginateQueryableExtensions {
 	///     Applies the search term and reports through <paramref name="searchFields" /> which searchable fields it
 	///     actually ran over — the request's <c>searchBy</c>, or every configured field when it was omitted. That
 	///     resolution is the half a client cannot perform, so it is what <c>meta.searchBy</c> carries; empty when no
-	///     search ran.
+	///     search ran, or when the config sets <c>IgnoreSearchByInQueryParam()</c>.
 	/// </summary>
 	[RequiresUnreferencedCode(AotIncompatibleMessage)]
 	[RequiresDynamicCode(AotIncompatibleMessage)]
@@ -162,7 +162,9 @@ public static class PaginateQueryableExtensions {
 		var fields = ResolveSearchFields(request, config);
 		if (fields.Count == 0) throw new PaginateQueryException("Search is not configured for this resource.") { Code = PaginateQueryError.SearchNotConfigured };
 
-		searchFields = fields.Select(field => field.Name).ToArray();
+		// Withheld when the config ignores searchBy: that option exists to keep the field names from callers, and
+		// the echo would list every one of them.
+		if (!config.IgnoreSearchByInQueryParam) searchFields = fields.Select(field => field.Name).ToArray();
 
 		var entity = Expression.Parameter(typeof(TEntity), "item");
 
@@ -170,7 +172,7 @@ public static class PaginateQueryableExtensions {
 		// rebuilt per field. Expression nodes are immutable, and EF already collapsed the structurally equal
 		// copies into a single parameter, so the composed command is identical either way.
 		var pattern = context.UseDatabaseFunctions
-			? PaginateExpressionUtils.ToDatabaseParameter(Expression.Constant($"%{PaginateExpressionUtils.EscapeLikePattern(search)}%"))
+			? PaginateExpressionUtils.ToDatabaseParameter(Expression.Constant($"%{PaginateExpressionUtils.EscapeLikePattern(search, context.MayBeSqlServer)}%"))
 			: null;
 
 		// Folded the way ApplyFilters folds rather than through a query comprehension: the two stages do the same
@@ -329,6 +331,24 @@ public static class PaginateQueryableExtensions {
 			&& !root.EntityType.Model.GetRuntimeAnnotations().Any(annotation => annotation.Name.StartsWith("Relational:", StringComparison.Ordinal));
 	}
 
+	// The type mapping source is the provider's own class, or one a consumer derived from it, so its namespace names the
+	// provider. A query that does not lead to one (a scalar SqlQuery, a mapped table-valued function) counts as SQL
+	// Server: a missing escape hands the caller a live wildcard, while a spare one is a literal on every provider that
+	// does not refuse it.
+	internal static bool MayBeSqlServer(Expression expression) {
+
+		while (expression is MethodCallExpression { Arguments: [var source, ..] }) expression = source;
+
+		if (expression is not EntityQueryRootExpression { EntityType.Model.ModelDependencies: { } dependencies }) return true;
+
+		for (var type = dependencies.TypeMappingSource.GetType(); type is not null; type = type.BaseType) {
+			if (type.Namespace?.Contains("SqlServer", StringComparison.Ordinal) == true) return true;
+		}
+
+		return false;
+
+	}
+
 	[RequiresUnreferencedCode(AotIncompatibleMessage)]
 	[RequiresDynamicCode(AotIncompatibleMessage)]
 	private static IQueryable<TEntity> ApplySorts<TEntity>(IQueryable<TEntity> query, IReadOnlyList<(LambdaExpression Selector, bool Descending)> sorts) {
@@ -407,7 +427,7 @@ public static class PaginateQueryableExtensions {
 		bool useDatabaseFunctions = UseDatabaseFunctions(source.Provider);
 		// Resolved per query, so a configuration naming its own strategy is unaffected by whatever the last
 		// AddPagination callback wrote to the process-wide static -- which is how one process serves two providers.
-		var context = new PaginateExpressionContext(useDatabaseFunctions, IsInMemory(source.Provider), config.LikeStrategy ?? PaginateLikeDefaults.Strategy, config.MinSearchLength, config.MaxSearchLength, IsNonRelational(source.Expression));
+		var context = new PaginateExpressionContext(useDatabaseFunctions, IsInMemory(source.Provider), config.LikeStrategy ?? PaginateLikeDefaults.Strategy, config.MinSearchLength, config.MaxSearchLength, IsNonRelational(source.Expression), MayBeSqlServer(source.Expression));
 
 		var query = ApplyFilters(source, request, config, context);
 		query = ApplySearch(query, request, config, context, out var searchBy);

@@ -197,6 +197,7 @@ replaces `defineConfig`, serves `docs/src` at the root, and serves every subfold
   the exit code and the message for each of the script's checks. The frozen-URL fixture is built from that
   script's own output, so the frozen lists have no second copy; the test holds only the length of each, which
   belongs to this release line, so an entry added to a list changes the count in the test as well.
+  **`scripts/version-switcher.test.mjs`** is the third file of `docs:test`; see the `VersionSwitcher` item below.
 - **The working-tree leg reads only tracked files.** Every pinned line comes out of git; the newest one is read
   off disk, because it is the content being edited — but filtered through `git ls-files`, so an untracked draft
   under `docs/src` cannot be archived. Without that filter a local build published a page CI does not have, and
@@ -300,8 +301,8 @@ replaces `defineConfig`, serves `docs/src` at the root, and serves every subfold
   **It lives in `.vitepress/theme/components/VersionSwitcher.vue` — our copy of the packaged component**,
   because neither the ordering nor the labels are configurable upstream: the menu is built straight off the
   `versions` Set, whose order is whatever `readdirSync` returned (alphabetical, so oldest first), and each
-  entry's text *is* its path segment, so a label cannot be smuggled in without breaking the link. Two
-  behaviors are ours and both should survive a version bump of the package. **Newest first**, sorted on the
+  entry's text *is* its path segment, so a label cannot be smuggled in without breaking the link. Three
+  behaviors are ours and all should survive a version bump of the package. **Newest first**, sorted on the
   `X.Y` in `v<major>.<minor>.x` rather than as a string, so `v10.9.x` does not fall below `v10.10.x` the
   first time a line reaches double digits. And **`latest` is a label, not a destination**: upstream offered
   the current version as its own entry named after `versionsConfig.current`, so the menu read `latest`,
@@ -310,7 +311,10 @@ replaces `defineConfig`, serves `docs/src` at the root, and serves every subfold
   one entry, `v10.1.x (Latest)`, **linking to the root**: that is what the sitemap advertises and what every
   page's canonical names, so the switcher must not send readers to the duplicate instead. The consequence to
   expect is that on `/v<newest>.x/` itself no entry is marked active, because the entry points at the root —
-  the button still reads the active label.
+  the button still reads the active label. And **no link leaves the site**: on a page that does not exist
+  `relativePath` is whatever the address bar holds, so `page-segments.mjs` beside the component passes on only a path
+  made of plain segments and sends every other one to the version's home page. It is an allowlist because removing
+  the segments that look wrong did not hold: VitePress rewrites the link once more after the component built it.
   **It renders only after mount, and that is load-bearing.** Everything it computes reads router and site
   state -- `relativePath`, `localeIndex`, and the `versions` Set the plugin injects as a nav-item prop --
   which do not line up between the server render and the client's first render. Vue bailed out of hydrating

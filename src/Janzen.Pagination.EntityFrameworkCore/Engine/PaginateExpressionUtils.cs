@@ -48,6 +48,11 @@ internal static class PaginateExpressionUtils {
 		return Expression.Call(value.Type == typeof(string) ? StringParameterMethod : ParameterMethod.MakeGenericMethod(value.Type), value);
 	}
 
+	// SQL Server compares a varchar column in its collation's code page, and the best-fit conversion turns each of these
+	// into \, %, _, or [ after the escaping ran. The client converts to the database's code page and the server on to
+	// the column's, so the list covers two conversions in a row; the tests re-derive it from .NET's own tables.
+	private const string BestFitWildcards = "\u00A5\u00AF\u00BE\u00DE\u00FE\u02C9\u02CD\u0304\u0305\u0331\u0332\u066A\u2017\u2030\u20A9\u2216\u2580\u2584\u301A\uFF05\uFF3B\uFF3C\uFF3F";
+
 	/// <summary>
 	///     Escapes LIKE/ILIKE wildcard characters so user input is matched literally (used together with
 	///     <c>ESCAPE '\'</c>). <c>[</c> is escaped unconditionally even though only SQL Server reads it as a range
@@ -60,13 +65,23 @@ internal static class PaginateExpressionUtils {
 	///     the escape to be followed by <c>%</c>, <c>_</c>, or itself rejects an escaped <c>[</c> — Oracle raises
 	///     <c>ORA-01424</c> — and one that does not support an <c>ESCAPE</c> clause at all rejects every pattern
 	///     the shipped strategies build. Neither is reachable in process here, so tests cover neither.
+	///     For the same reason <paramref name="mayBeSqlServer" /> limits the characters only SQL Server can turn
+	///     into a wildcard to the queries that may run there.
 	/// </remarks>
-	public static string EscapeLikePattern(string value) {
-		return value
+	public static string EscapeLikePattern(string value, bool mayBeSqlServer = true) {
+
+		string escaped = value
 			.Replace("\\", @"\\", StringComparison.Ordinal)
 			.Replace("%", "\\%", StringComparison.Ordinal)
 			.Replace("_", "\\_", StringComparison.Ordinal)
 			.Replace("[", "\\[", StringComparison.Ordinal);
+
+		if (!mayBeSqlServer) return escaped;
+
+		foreach (char lookalike in BestFitWildcards) escaped = escaped.Replace($"{lookalike}", $"\\{lookalike}", StringComparison.Ordinal);
+
+		return escaped;
+
 	}
 
 	public static Expression BuildInMemoryStringMatchExpression(Expression valueExpression, string value, bool startsWith) {

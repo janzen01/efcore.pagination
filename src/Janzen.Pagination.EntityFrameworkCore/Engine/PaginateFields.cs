@@ -352,7 +352,7 @@ internal abstract class PaginateFilterField(
 		// Core nor EnumerableQuery cannot run EF.Functions.Like, so it takes the in-memory shape and the
 		// documented contract — EF Core, or a plain IQueryable — is what says that is the supported set.
 		if (context.UseDatabaseFunctions) {
-			string escaped = PaginateExpressionUtils.EscapeLikePattern(value);
+			string escaped = PaginateExpressionUtils.EscapeLikePattern(value, context.MayBeSqlServer);
 			var pattern = PaginateExpressionUtils.ToDatabaseParameter(Expression.Constant(startsWith ? $"{escaped}%" : $"%{escaped}%"));
 			patternExpression = context.LikeStrategy.BuildLike(valueExpression, pattern);
 		} else {
