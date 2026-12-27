@@ -59,7 +59,7 @@ public enum PaginateQueryError {
 	/// <summary>The operator was given the wrong number of values — an empty list, or a <c>$btw</c> without exactly two bounds.</summary>
 	FilterValueCountInvalid,
 
-	/// <summary>One criterion carries more values than <c>MaxFilterValues</c> allows.</summary>
+	/// <summary>One criterion, or <c>$contains</c> on the collection fields of the request together, carries more values than <c>MaxFilterValues</c> allows.</summary>
 	TooManyFilterValues,
 
 	/// <summary>A <c>$ilike</c> / <c>$sw</c> / <c>$contains</c> pattern on a string field is shorter than <c>MinSearchLength</c> allows.</summary>

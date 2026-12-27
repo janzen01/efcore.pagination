@@ -48,8 +48,9 @@ subquery per value, and [JIT compilation](https://www.postgresql.org/docs/18/jit
 running them. The server compiles a statement whose estimated cost is above `jit_above_cost`, and the estimate is far
 too high for a table without statistics. Measured over a table of four rows that was never analyzed: 900 values ran into
 the 30-second command timeout on the official PostgreSQL 18.6 image, which comes with JIT, and take about 20 ms on a
-server without it. Keep `maxFilterValues` low on such a field, run `ANALYZE` after filling a table, or turn JIT off for
-the application with `Options=-c jit=off` in the connection string.
+server without it. The default limit of 100 values [in the whole request](/reference/configuration/#withcontainslimit)
+stays well below that. To raise it on such a field, run `ANALYZE` after filling a table, or turn JIT off for the
+application with `Options=-c jit=off` in the connection string.
 
 `$in` is the well-behaved one: the whole list is sent as a **single** collection parameter, so one SQL shape
 and one plan-cache entry serve every cardinality. That is deliberate and is not configurable — EF Core 10's

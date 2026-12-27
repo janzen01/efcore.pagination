@@ -423,6 +423,14 @@ public sealed class PaginatedQueryOperationTransformer : IOpenApiOperationTransf
 				+ "; outside that the request returns 400."
 			: string.Empty;
 
+		string containsGuard = field.Type != typeof(string) && field.Operators.Contains(PaginateFilterOperator.Contains)
+			? config.ContainsLimit switch {
+				PaginateContainsLimit.PerRequest => $"\n\nThe values of `$contains` are added up over every collection field of the request, and more than {config.MaxFilterValues} return 400.",
+				PaginateContainsLimit.None => "\n\nThe number of `$contains` values is not limited.",
+				_ => string.Empty
+			}
+			: string.Empty;
+
 		return new OpenApiParameter {
 			Name = $"{PaginateQueryParams.FilterPrefix}{field.Name}",
 			In = ParameterLocation.Query,
@@ -433,7 +441,7 @@ public sealed class PaginatedQueryOperationTransformer : IOpenApiOperationTransf
 
 			Format: `{PaginateQueryParams.FilterPrefix}{field.Name}=[$not:][$and:|$or:]$OPERATION[:VALUE[,VALUE...]]`
 
-			At most {config.MaxFilterValues} comma-separated values in one criterion, and at most {config.MaxFilterConditions} filter criteria across the whole request; beyond either the request returns 400.{patternGuards}
+			At most {config.MaxFilterValues} comma-separated values in one criterion, and at most {config.MaxFilterConditions} filter criteria across the whole request; beyond either the request returns 400.{patternGuards}{containsGuard}
 
 			Available operations:
 

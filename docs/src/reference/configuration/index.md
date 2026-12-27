@@ -103,11 +103,10 @@ defaults below:
 ::: warning `$contains` on a collection is one condition per value
 Every value listed for `$contains` on a collection field is an `AND`-ed condition of its own. SQLite accepts 1 000
 levels in one statement and counts one for each of them, added up over the criteria that are `AND`-ed; criteria joined
-with `$or:` do not add up. 20 `AND`-ed criteria of 100 values each, which the defaults permit, are therefore a `500`
-there:
-`SQLite Error 1: 'Expression tree is too large (maximum depth 1000)'`. Where SQLite serves such a field, lower
-`maxFilterValues` or `maxFilterConditions` until the two multiplied stay below 1 000, with some room for the other
-conditions of the statement.
+with `$or:` do not add up. Past that the request is a `500`:
+`SQLite Error 1: 'Expression tree is too large (maximum depth 1000)'`. The default limit of 100 values
+[in the whole request](#withcontainslimit) stays far below it. Where SQLite serves such a field, keep a raised
+`maxFilterValues` below 1 000 too, with some room for the other conditions of the statement.
 
 Up to `10.1.3` the same list was also that deep in the expression tree, because the conditions were folded into a
 left-leaning `AND` chain, and a long one could overflow the stack. Measured on those versions, one value count per
@@ -127,7 +126,7 @@ What each one actually counts is where the surprises live:
 
 | Guard | Default | Counted over | Exceeded → |
 |-------|--------:|--------------|------------|
-| `MaxFilterValues` | 100 | **one comma-separated list, per criterion.** `$in`, `$btw` and `$contains`-on-a-collection are the operators that take lists. Two criteria of 80 values each pass. | `400 Filter 'x' accepts at most N values.` |
+| `MaxFilterValues` | 100 | **one comma-separated list, per criterion.** `$in`, `$btw` and `$contains`-on-a-collection are the operators that take lists. Two `$in` criteria of 80 values each pass. `$contains` on a collection is also added up [over the whole request](#withcontainslimit). | `400 Filter 'x' accepts at most N values.` |
 | `MaxFilterConditions` | 20 | **every `filter.*` value across every field**, added together — 20 in total, not 20 per field. | `400 Too many filter conditions; at most N are allowed.` |
 | `MaxSortFields` | 5 | **only `sortBy` values sent by the request.** `DefaultSortBy` entries and the tie-breaker are appended afterward and are never measured against it. | `400 Too many sort fields; at most N are allowed.` |
 | `MaxSearchLength` | 256 | characters of `search`, **and** of a `$ilike` / `$sw` / `$contains` pattern on a string field — the two emit the same `LIKE`. Checked before the query is built. | `400 Search term must not exceed N characters.` / `400 Filter 'x' pattern must not exceed N characters.` |
@@ -141,6 +140,28 @@ What each one actually counts is where the surprises live:
 
 ---
 
+
+### `WithContainsLimit` <Badge type="tip" text="11.0.1" />
+
+```csharp
+.WithContainsLimit(PaginateContainsLimit.PerCriterion)
+```
+
+Says how the values of `$contains` on a **collection** field are counted against `maxFilterValues`. Each of them is a
+condition of its own in the query, so a list split over several criteria costs the database as much as one long list.
+
+| Value | What is counted | Exceeded → |
+|-------|-----------------|------------|
+| `PerRequest` (default) | the values of every such criterion on every collection field of the request, added up | `400 Too many '$contains' values; at most N are allowed in one request.` |
+| `PerCriterion` | each criterion alone, the way `$in` is; up to `11.0.0` this was the only way | `400 Filter 'x' accepts at most N values.` |
+| `None` | nothing, so the size of the request is the only bound | — |
+
+When 100 values are too few, raise `maxFilterValues` before changing this. `None` leaves the number of conditions to
+the caller, and the database then refuses or struggles with a statement that has too many of them; see the warning
+above. `$in`, `$btw`, and `$contains` on a string field are not affected by any of the three.
+
+It can be shared as `PaginateConfigDefaults.ContainsLimit`, and a configuration can set any of the three over a shared
+one.
 
 ### `WithMinSearchLength` <Badge type="tip" text="10.1.0" />
 
@@ -639,7 +660,7 @@ meta.DefaultSortBy;       // IReadOnlyList<PaginateSort>                 — Fie
 meta.SortableFields;      // IReadOnlyList<PaginateFieldMetadata>        — Name, Type, Badge?
 meta.SearchableFields;    // IReadOnlyList<PaginateFieldMetadata>
 meta.FilterableFields;    // IReadOnlyList<PaginateFilterFieldMetadata>  — + allowed Operators
-meta.MaxFilterValues; meta.MaxFilterConditions; meta.MaxSortFields; meta.MaxSearchLength;
+meta.MaxFilterValues; meta.ContainsLimit; meta.MaxFilterConditions; meta.MaxSortFields; meta.MaxSearchLength;
 meta.IgnoreSearchByInQueryParam;
 ```
 

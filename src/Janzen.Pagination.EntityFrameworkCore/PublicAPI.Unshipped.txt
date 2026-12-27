@@ -1,1 +1,10 @@
 #nullable enable
+Janzen.Pagination.EntityFrameworkCore.Configuration.IPaginateConfig.ContainsLimit.get -> Janzen.Pagination.EntityFrameworkCore.Model.PaginateContainsLimit
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfig<TEntity>.ContainsLimit.get -> Janzen.Pagination.EntityFrameworkCore.Model.PaginateContainsLimit
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>.WithContainsLimit(Janzen.Pagination.EntityFrameworkCore.Model.PaginateContainsLimit limit) -> Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>!
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigDefaults.ContainsLimit.get -> Janzen.Pagination.EntityFrameworkCore.Model.PaginateContainsLimit?
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigDefaults.ContainsLimit.init -> void
+Janzen.Pagination.EntityFrameworkCore.Model.PaginateContainsLimit
+Janzen.Pagination.EntityFrameworkCore.Model.PaginateContainsLimit.None = 2 -> Janzen.Pagination.EntityFrameworkCore.Model.PaginateContainsLimit
+Janzen.Pagination.EntityFrameworkCore.Model.PaginateContainsLimit.PerCriterion = 1 -> Janzen.Pagination.EntityFrameworkCore.Model.PaginateContainsLimit
+Janzen.Pagination.EntityFrameworkCore.Model.PaginateContainsLimit.PerRequest = 0 -> Janzen.Pagination.EntityFrameworkCore.Model.PaginateContainsLimit
