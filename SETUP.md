@@ -57,7 +57,7 @@ dotnet test Janzen.Pagination.slnx -c Release
 
 **The database it names is dropped and recreated**, and so is a second one with `_shapes` added to that name, which
 stays on the server. Point it at a throwaway one. CI supplies the variable from a
-`postgres:18.6` service container on the Ubuntu runner — service containers are Linux-only on GitHub-hosted runners,
+`postgres:18.7` service container on the Ubuntu runner — service containers are Linux-only on GitHub-hosted runners,
 which is why that leg is not on the three-OS matrix — and the job is part of `ci-ok`, so the assertions are never
 skipped anywhere that decides whether code merges.
 
@@ -98,7 +98,7 @@ extraction and no token is required.
 ## Optional — the documentation site
 
 The site under `docs/` is a [VitePress](https://vitepress.dev) project, published to GitHub Pages by
-`.github/workflows/docs.yml` when a stable release is published — not on a push to `master`, so a documentation
+`.github/workflows/docs.yml` when a release is published — not on a push to `master`, so a documentation
 change goes live with the next release rather than on merge. `pnpm` comes from corepack, pinned by the
 `packageManager` field.
 
@@ -123,30 +123,9 @@ in the output. If that check fails, a page was renamed in a way that turns a shi
 
 ## Optional — publishing (maintainers)
 
-Releases are tag-driven. The version's first component tracks the **.NET / EF Core major** the package targets, so
-tags look like `v10.1.0` — see *Versioning* in [CLAUDE.md](CLAUDE.md) for the policy.
-
-1. Move the entries from each `src/*/PublicAPI.Unshipped.txt` into the matching `PublicAPI.Shipped.txt`. This is what
-   marks the surface as released; `RS0017` then fails the build if a member is later removed.
-2. Bump `Version` in [Directory.Build.props](Directory.Build.props) and open a pull request — `master` takes
-   no direct pushes, so the tag is cut from the squash-merge commit.
-3. **At a `Y` bump only** (a new `X.Y` line), in the same pull request: pin the previously newest line to its
-   last tag in `docs/scripts/sync-archive.mjs`, add the new line as `WORKING_TREE`, and repoint every site URL
-   in the four package READMEs to `/v<new line>.x/`. Skipping this leaves the previous line pinned to
-   `WORKING_TREE`, which then serves the *newer* line's content under the older line's frozen URL. Then
-   dispatch `docs.yml` so `/v<new line>.x/` is live **before** the packages that advertise it are pushed.
-4. Tag and publish the release:
-
-```powershell
-git tag v10.1.0
-gh release create v10.1.0 --generate-notes
-```
-
-Publishing a GitHub Release runs [.github/workflows/publish.yml](.github/workflows/publish.yml), which builds, packs,
-and pushes the four `Janzen.Pagination.*` packages (+ `snupkg` symbols) to **nuget.org**. Authentication uses
-[Trusted Publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing): the workflow exchanges a GitHub
-OIDC token for a short-lived API key, so there is no long-lived secret to store or rotate. Release notes live on the
-tag/release — there is no `CHANGELOG` file in the repo.
+Publishing a GitHub release runs [.github/workflows/publish.yml](.github/workflows/publish.yml), which pushes the four
+packages to nuget.org after a manual approval. The steps, their order, and what cannot be undone are under *Releasing*
+in [CLAUDE.md](CLAUDE.md). Follow that list; it is not repeated here.
 
 ## Troubleshooting
 

@@ -871,7 +871,7 @@ instant only on a provider that converts, on a server off UTC — a behavioural 
 way), and `PaginateExpressionUtils.EscapeLikePattern`'s `[` (only SQL Server reads it as a range).
 
 - **PostgreSQL**, in CI. Native `ILIKE` and its `ESCAPE` behavior need a real server, so they run in a
-  dedicated `ci.yml` job against a `postgres:18.6` service container, gated on `JANZEN_TEST_POSTGRES` and
+  dedicated `ci.yml` job against a `postgres:18.7` service container, gated on `JANZEN_TEST_POSTGRES` and
   skipped when it is unset — which is why `dotnet test` is still green locally without one. See
   [SETUP.md](SETUP.md) for running that leg yourself. The job is a `needs:` of `ci-ok` and carries no `if:`
   of its own, for the reason under *Conventions*.

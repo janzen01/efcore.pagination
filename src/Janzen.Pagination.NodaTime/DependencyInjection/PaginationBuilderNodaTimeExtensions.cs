@@ -8,8 +8,8 @@ namespace Janzen.Pagination.EntityFrameworkCore.DependencyInjection;
 public static class PaginationBuilderNodaTimeExtensions {
 
 	/// <summary>
-	///     Registers NodaTime (<c>Instant</c> / <c>LocalDate</c>) support with the pagination engine. Call inside the
-	///     <c>AddPagination(...)</c> callback: <c>services.AddPagination(p =&gt; p.UseNodaTime())</c>.
+	///     Registers support for the NodaTime types with the pagination engine; <see cref="PaginateNodaTime" /> lists
+	///     them. Call inside the <c>AddPagination(...)</c> callback: <c>services.AddPagination(p =&gt; p.UseNodaTime())</c>.
 	/// </summary>
 	[RequiresUnreferencedCode(PaginateQueryableExtensions.AotIncompatibleMessage)]
 	[RequiresDynamicCode(PaginateQueryableExtensions.AotIncompatibleMessage)]

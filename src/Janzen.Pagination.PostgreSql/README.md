@@ -20,7 +20,8 @@ Requires [`Janzen.Pagination.EntityFrameworkCore`](https://www.nuget.org/package
 ## Usage
 
 Register once at startup. It makes **every** `PaginateConfig` emit native `ILIKE` in place of the portable
-`LIKE` — there is no per-resource configuration:
+`LIKE`, except one that names a strategy of its own with
+[`WithLikeStrategy`](https://janzen01.github.io/efcore.pagination/v10.1.x/reference/configuration/#withlikestrategy):
 
 ```csharp
 // Program.cs
