@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { SITE } from './site.mjs'
+import { versions } from './sync-archive.mjs'
 
 // Runs a script against a tree given as `path -> contents`, its docs root being the tree's `docs`.
 const run = (script, files) => {
@@ -152,15 +153,19 @@ test('one run reports everything that is wrong', () => {
 
 const anchors = (files) => run('./verify-anchors.mjs', files)
 
-// Two pages, at the root and archived. The heading `current` is only at the root, so a link checked against the wrong
-// version's page is told from one checked against its own.
+const [current] = versions
+
+const built = (version, page) => `docs/.dist/${version}/${page}/index.html`
+
+// Two pages, in the current version and archived. The heading `current` is only in the current one, so a link checked
+// against the wrong version's page is told from one checked against its own.
 const site = {
 	'docs/src/a/index.md': '[b](../b/#shared)',
 	'docs/src/b/index.md': '# B',
 	'docs/archive/v1.0.x/b/index.md': '# B',
-	'docs/.dist/a/index.html': '',
-	'docs/.dist/b/index.html': '<h1 id="shared"></h1><h2 id="current"></h2>',
-	'docs/.dist/v1.0.x/b/index.html': '<h1 id="shared"></h1>'
+	[built(current, 'a')]: '',
+	[built(current, 'b')]: '<h1 id="shared"></h1><h2 id="current"></h2>',
+	[built('v1.0.x', 'b')]: '<h1 id="shared"></h1>'
 }
 
 test('a link to a heading that exists passes', () => {
@@ -180,21 +185,44 @@ test('a missing heading and a missing page are reported by one run', () => {
 test('a link to a redirect stub fails, with nothing else wrong', () => {
 	const result = anchors({
 		...site,
-		'docs/src/a/index.md': '[old](../old/)\n[old](../old)\n[old](../old/#shared)',
-		'docs/.dist/old/index.html': '<h1 id="shared"></h1>',
+		'docs/src/a/index.md': '[old](../old/)\n[old](/old)\n[old](../old/#shared)',
+		[built(current, 'old')]: '<h1 id="shared"></h1>',
 		'docs/src/old/index.md': '---\nhead:\n  - - meta\n    - http-equiv: refresh\n      content: 0; url=/efcore.pagination/b/\n---\n'
 	})
 
-	fails(result, 'point at a redirect stub', '-> ../old/   (/old/)', '-> ../old   (/old/)', '-> ../old/#shared   (/old/)')
+	const stub = `(/${current}/old/)`
+
+	fails(result, 'point at a redirect stub', `-> ../old/   ${stub}`, `-> /old   ${stub}`, `-> ../old/#shared   ${stub}`)
 	assert.ok(!result.output.includes('were not emitted'), result.output)
 })
 
 test('a broken fragment inside an archived version fails', () => {
-	// The target exists on the root page, so only a check against the archived one can refuse it.
+	// The target exists in the current version, so only a check against the archived page can refuse it. A
+	// root-absolute link means the version it is written in, as it does on the built site.
 	fails(
-		anchors({ ...site, 'docs/archive/v1.0.x/a/index.md': '[b](/v1.0.x/b/#current)\n[b](../b/#current)' }),
-		'-> /v1.0.x/b/#current   (page exists, heading does not)', '-> ../b/#current   (page exists, heading does not)'
+		anchors({
+			...site,
+			'docs/archive/v1.0.x/a/index.md': '[b](/v1.0.x/b/#current)\n[b](../b/#current)\n[b](/b/#current)'
+		}),
+		'-> /v1.0.x/b/#current   (page exists, heading does not)', '-> ../b/#current   (page exists, heading does not)',
+		'-> /b/#current   (page exists, heading does not)'
 	)
+	passes(anchors({ ...site, 'docs/archive/v1.0.x/a/index.md': `[b](/${current}/b/#current)` }), 'All 2 anchor links')
+})
+
+test('a built page that names an in-site address without a version fails', () => {
+	const pageWith = (html) => anchors({ ...site, 'docs/archive/v1.0.x/a/index.md': '# A', [built('v1.0.x', 'a')]: html })
+
+	for (const html of [
+		'<a href="/efcore.pagination/b/">b</a>', `<a href="${SITE}b/#shared">b</a>`,
+		'<meta http-equiv="refresh" content="0; url=/efcore.pagination/b/">'
+	]) {
+		fails(pageWith(html), 'name an in-site address without a version', 'archive/v1.0.x/a/index.md -> /b/')
+	}
+
+	passes(pageWith(
+		`<link href="/efcore.pagination/icon.svg"><link href="/efcore.pagination/assets/style.abc.css"><a href="${SITE}v1.0.x/b/">b</a>`
+	))
 })
 
 test('an external link with a fragment is ignored', () => {

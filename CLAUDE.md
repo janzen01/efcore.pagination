@@ -47,8 +47,8 @@ Sources live in `docs/src`, the build lands in `docs/.dist`, config is
   newest release in the repository.** The root is the newest release of any line: during a new major's preview
   that is the preview, because the preview is meant to be used and its documentation with it. What keeps that
   honest for everyone else is that **no package points at the root**: each line's READMEs and its
-  `<PackageProjectUrl>` name that line's own copy (`/v10.1.x/`, `/v11.0.x/`), and the root carries a banner
-  pointing at the stable line while its release is a prerelease (`PreviewBanner.vue`, root locale only). The
+  `<PackageProjectUrl>` name that line's own address (`/v10.1.x/`, `/v11.0.x/`), and the current line carries a
+  banner pointing at the stable one while its release is a prerelease (`PreviewBanner.vue`). The
   packages from before this (10.0.0–10.1.1 project URLs, the 10.0.x READMEs) are exactly who that banner is for.
   This is a deliberate departure from the usual "root = latest stable, preview under /next": the preview window
   is short and nothing new points at the root.
@@ -93,8 +93,8 @@ Sources live in `docs/src`, the build lands in `docs/.dist`, config is
 - **The published URLs must keep answering, and every one of them ends with a slash** (`/guide/query-string/`).
   They ship inside the four package READMEs, which nuget.org renders per version forever. This is *not* a
   freeze on the site's structure: a page may move, as long as the old path still publishes something — the
-  page, or a **redirect stub** (a markdown file whose `head` sets `http-equiv: refresh`, the same trick the
-  MDS Dynamics docs use at their root). Later versions' READMEs can then point at the new location.
+  page, or a **redirect stub** (a markdown file whose `head` sets `http-equiv: refresh`). Later versions' READMEs
+  can then point at the new location.
   What the rule really guards against is the accident: pages are authored as **`<name>/index.md`** →
   `<name>/index.html`, and renaming one to `<name>.md` builds `<name>.html`, which GitHub Pages serves at
   `/guide/query-string` but **not** at `/guide/query-string/`. `docs/scripts/verify-frozen-urls.mjs` fails the
@@ -125,46 +125,48 @@ Sources live in `docs/src`, the build lands in `docs/.dist`, config is
   carry the `head` refresh plus `search: false` / `robots: noindex` described above. A new page has to be added
   to the sidebar by hand, or it is reachable only by link and search.
 - **`.gitignore` keeps `docs/*` deny-by-default** and re-includes the project by name (`!docs/src/`,
-  `!docs/.vitepress/`, `!docs/scripts/`, `!docs/package.json`, `!docs/.npmrc`, `!docs/pnpm-lock.yaml`).
-  `.npmrc` is load-bearing — it holds the `shamefully-hoist=true` without which `pnpm docs:dev` renders a
-  blank page — so it is not a stale entry to tidy away. A new directory that is
+  `!docs/.vitepress/`, `!docs/scripts/`, `!docs/package.json`, `!docs/pnpm-lock.yaml`). A new directory that is
   not re-included is invisible to git and therefore to the build, which then publishes a site missing that page
   without failing. Everything else under `docs/` is local planning and stays untracked — including
   `docs/archive/`, which is generated and named in the build-output block on purpose, because a directory full
   of pages that is deliberately absent from git otherwise reads as an oversight.
 ### Versioned copies
 The site is versioned by **[@viteplus/versions](https://viteplus.github.io/versions/)**: `defineVersionedConfig`
-replaces `defineConfig`, serves `docs/src` at the root, and serves every subfolder of `docs/archive/` at
-`/<name>/`. The folder name **is** the URL segment, verbatim.
+replaces `defineConfig`, serves `docs/src` at `/<current>/`, and serves every subfolder of `docs/archive/` at
+`/<name>/`. The name **is** the URL segment, verbatim.
 - **One copy per `X.Y` line, not per release** — `v10.0.x`, `v10.1.x`, later `v11.0.x`. The boundary sits where
   documentation can become *untrue*, and that is the middle component: within a line the third only ever adds
   surface, so a frozen link may name something newer than the reader has but never something that is gone.
   Removing needs a Y bump, which gets its own copy. A copy per release would instead mean a new snapshot and
-  ~36 README link edits every single time. **A segment is never dropped from the manifest**: the packages of
+  ~36 README link edits every single time. **A line is never dropped from the list**: the packages of
   that line name it in their READMEs and in `<PackageProjectUrl>`, and nuget.org renders both for as long as
   the version exists. `verify-frozen-urls.mjs` holds the published ones in its history lists.
 - **`docs/archive/` is generated and gitignored — never hand-edited.** `scripts/sync-archive.mjs` rebuilds it
-  before every dev server and build, reading `docs/src` out of each line's git tag, and its **manifest is the
-  `versions` array at the top of that script**. An older line is named by its tag *prefix* (`line: 'v10.1.'`),
-  not by a tag: `newestOf` picks the line's newest stable release, or its newest prerelease while it has no
-  stable one, so a servicing release reaches its archived copy with the next deploy and nobody edits the list. Generating rather than committing is the point: a committed
+  before every dev server and build, reading `docs/src` out of each line's git tag, and the lines are the
+  **`versions` array at the top of that script**, newest first. The first one is `docs/src` itself and has no copy.
+  For every other one `newestOf` picks the line's newest stable release, or its newest prerelease while it has no
+  stable one, so a servicing release reaches its archived copy with the next deploy and nobody edits the list. The
+  pages are archived exactly as released. Generating rather than committing is the point: a committed
   archive would put a second copy of all 26 pages in the tree per line, and every search across the repository
   would have to learn to skip them. `git grep` finds one copy; ripgrep honors `.gitignore`, so it does too.
-- **The script rewrites links, and all three of its guards matter.** An archived page's root-absolute links
-  (`](/guide/…`, the home layout's `link:` front matter, the four stubs' `http-equiv: refresh` targets) are
-  rewritten to sit behind the version segment. `strays` refuses a root-absolute link to an unknown section and
-  `siteAbsolute` refuses the site's own `https://janzen01.github.io/…` URL, both *before* rewriting; `leaked`
-  refuses a section path that survived *after* it. The post-condition is the one that bites, because an
-  unversioned link **is not a dead link** — it resolves, to the same path in the current version — so neither
-  `ignoreDeadLinks` nor `verify-anchors` can see it. Verified by disabling a rewrite rule and watching `leaked`
-  fail the build. **Write in-site links root-relative, never as the site's absolute URL**: none of the rewrites
-  key off a hostname, so an absolute one is the same leak wearing a different shape — which is why it is
-  reported as its own case instead of being left to `leaked`, which could only name a fragment of the hostname.
+- **Write in-site links without a version**: root-relative in a page (`](/guide/…`, the home layout's `link:` front
+  matter), and with only the site's prefix in a stub's `http-equiv: refresh` target. The plugin puts the page's own
+  version in front of the first two while the site is built, and `transformPageData` in `config.mts` does it for the
+  stubs, which the plugin does not touch. An address that slips through **is not a dead link** — it opens the same page
+  of the newest line — so `ignoreDeadLinks` is satisfied. `verify-anchors.mjs` is what refuses it: it reads every
+  in-site `href` and refresh target out of the built pages and fails on one that names no version. The site's own
+  absolute URL (`https://janzen01.github.io/…`) is such a leak too: the plugin leaves it alone.
+- **Every page of the current line is published twice**: at `/<current>/…` and, by `publishUnversioned` in
+  `scripts/site.mjs` from `buildEnd`, at the same address without the version. The READMEs and project links of the
+  10.0.x packages name those, and so does the root README. The copy moves the address bar to the versioned address
+  before the app starts, and it has to: the app reads the address to tell which page it is on. The plugin's own way is a
+  script in `404.html`, which looks the same in a browser, but GitHub Pages answers it with a 404. That script stays for
+  the forms no copy covers, such as `/guide/projections.html`.
 - **`srcExclude` has exactly one reading, in `scripts/src-exclude.mjs`**, used by `sync-archive.mjs` and
   `verify-anchors.mjs` alike. It was being interpreted three ways — VitePress globs it, and each script had its
   own regex and its own matcher — and every disagreement was a page one tool treated as real and another did
   not. The patterns are rooted at `docs/` and written against `src/…`, so they cannot match
-  `archive/<version>/…` on their own: read naively, an excluded draft stays out of the root and is published
+  `archive/<version>/…` on their own: read naively, an excluded draft stays out of the current line and is published
   under a frozen version prefix, with a green build. Two behaviors in that module are load-bearing and neither
   is plain picomatch's:
   **a directory pattern excludes what is under it, wildcard or not** (VitePress passes `srcExclude` to
@@ -197,18 +199,9 @@ replaces `defineConfig`, serves `docs/src` at the root, and serves every subfold
   the exit code and the message for each of the script's checks. The frozen-URL fixture is built from that
   script's own output, so the frozen lists have no second copy; the test holds only the length of each, which
   belongs to this release line, so an entry added to a list changes the count in the test as well.
-  **`scripts/version-switcher.test.mjs`** is the third file of `docs:test`; see the `VersionSwitcher` item below.
-- **The working-tree leg reads only tracked files.** Every pinned line comes out of git; the newest one is read
-  off disk, because it is the content being edited — but filtered through `git ls-files`, so an untracked draft
-  under `docs/src` cannot be archived. Without that filter a local build published a page CI does not have, and
-  `verify-frozen-urls.mjs` then reported a package README URL as satisfied from it — and that URL is what the
-  next release freezes on nuget.org permanently. Filtering the walk rather than reading the index directly
-  keeps a locally deleted file simply absent instead of throwing.
 - **Reading a tagged line costs one `git ls-tree -z` and one `git cat-file --batch`**, not a `git show` per
   file. `-z` also stops git quoting a path it considers unusual, which the per-file form would have sliced
-  apart as a name. Measured: a full run went from ~790ms to ~170ms, which matters because the dev server runs
-  this on every save — and cheap enough that the watcher just runs the whole thing rather than carrying a flag
-  to skip the tagged lines.
+  apart as a name. Measured: a full run went from ~790ms to ~170ms.
   `parseBatchStream` locates each blob by the **length in its header**, never by scanning, because a page may
   contain a line shaped like one. It also **refuses a non-`blob` answer**: git reports an object it cannot
   produce as `<sha> missing`, which has no size, so reading naively archives that page empty and leaves every
@@ -216,34 +209,19 @@ replaces `defineConfig`, serves `docs/src` at the root, and serves every subfold
 - **Writes are idempotent and anything unwritten is pruned.** A file is touched only when its bytes change, and
   whatever the run did not produce is deleted, so a renamed page cannot linger in an archived copy. **The run
   collects every file first, then prunes by exact name, and writes last**: NTFS and APFS keep the existing spelling
-  of a name through `mkdirSync({ recursive: true })`, so after a case-only rename in `docs/src` a page written before
+  of a name through `mkdirSync({ recursive: true })`, so after a case-only rename between two releases a page written before
   the prune lands under the old spelling, where the prune deletes it or, if it ignores case, `vitepress build` reports
   a dead link to the new one. CI runs the script tests on Ubuntu, where a case-only rename cannot go wrong, so it is a
   local `docs:build` on Windows or macOS that guards the order. Rename such a page in two steps, `git mv faq tmp` and
-  `git mv tmp FAQ`: the working-tree leg keeps only the spelling git tracks, so after a plain `mv` on such a disk the
-  page is missing from the archive while `git status` shows nothing, and `git mv` refuses to rename a directory
-  straight to its own name in another case. Idempotent writes are what lets the dev server re-run the script on every
-  edit — measured: no source change rewrites nothing, one edited page rewrites exactly one archived file — and they
-  keep a `docs:build` in one terminal from yanking the archive out from under a `docs:dev` in another.
-- **The dev server re-syncs the newest line on every edit**, through the `janzen-sync-archive` Vite plugin in
-  `config.mts` (`apply: 'serve'`). Without it the script's single run before `vitepress dev` left `/v<line>.x/`
-  serving a start-up snapshot while the root followed edits — and that versioned page is exactly what an author
-  opens to check the rewriting, so the stale render reads as "my change did not take effect". Three details are
-  each load-bearing. It watches **`docs/src` only**, compared with the separator appended — the script writes
-  into `docs/archive`, which VitePress also watches now that `docs/` is the source root, and `resolve` drops a
-  trailing slash, so without the separator a sibling like `docs/src-notes/` matches too. It runs **one sync at
-  a time** with a single catch-up, because two overlapping runs each prune whatever their own run did not
-  produce, and the earlier one then deletes a page the later one has just written with nothing scheduled to put
-  it back. And it **clears that flag on `close`**, so a sync still in flight when the server stops cannot
-  schedule one more against a server that is gone — a save usually precedes Ctrl+C, so that is the common case
-  rather than the rare one.
-- **A manifest entry whose ref carries no `docs/src` is refused with its own message.** `git ls-tree` exits 0
+  `git mv tmp FAQ`: after a plain `mv` on such a disk `git status` shows nothing, and `git mv` refuses to rename a
+  directory straight to its own name in another case. Idempotent writes keep a `docs:build` in one terminal from
+  yanking the archive out from under a `docs:dev` in another.
+- **A line whose tag carries no `docs/src` is refused with its own message.** `git ls-tree` exits 0
   with empty output for a path a ref simply does not have, so it is not an error the surrounding `catch` can
   see; unguarded it surfaced as a raw ENOENT stack from the summary walk. `v10.0.0` is a real instance — it
   predates this site — and the release checklist invites adding older lines.
-- **`verify-anchors.mjs` walks the archive too**, with each root carrying its URL prefix. That catches a broken
-  fragment or a link into a stub inside an archived page. It does **not** catch version leakage — that is what
-  `leaked` above is for, and a test that assumed otherwise passed while the leak was live.
+- **`verify-anchors.mjs` walks the archive too**, each page under its version's address. That catches a broken fragment
+  or a link into a stub inside an archived page, besides an address without a version.
 - **`srcDir` must stay absent from `config.mts`.** The plugin reads it as the root *containing* `sources` and
   `archive`, so the old `srcDir: './src'` sent it looking for `docs/src/src` and threw at startup. Two things
   follow from docs/ being the source root instead. **`srcExclude` is rooted there and every entry earns its
@@ -252,7 +230,7 @@ replaces `defineConfig`, serves `docs/src` at the root, and serves every subfold
   dep cache, which the move pulled inside the source root and which nothing else covers: VitePress's own
   default ignores `**/node_modules/**` and `**/dist/**`, and this `outDir` is `.dist`. Neither holds markdown
   today, but one `.md` left in `src/public/` is copied into `.dist` by a build and becomes a page at the site
-  root on the next one, archived under every version with it. And **`vite.publicDir` must name `src/public`** —
+  root on the next one. And **`vite.publicDir` must name `src/public`** —
   VitePress resolves the public directory as `resolve(srcDir, vite.publicDir || 'public')`, so dropping
   `srcDir` silently stopped publishing the favicon and the logo.
 - **Never pass a flag to `vitepress dev` / `vitepress build` here.** The plugin computes its root as
@@ -261,7 +239,7 @@ replaces `defineConfig`, serves `docs/src` at the root, and serves every subfold
   and it is read as a directory: `pnpm docs:dev --port 5199` dies with
   `Source directory …\docs\--port\src does not exist`. Change the port (or anything else) through
   `.vitepress/config.mts`, never on the command line.
-- **There are no `locales` at all, and that is deliberate.** The plugin gives every archived version its own
+- **There are no `locales` at all, and that is deliberate.** The plugin gives every version its own
   locale entry with `label: ' '`, and VitePress renders a language switcher for any site with more than one
   labeled locale — so a `locales` block reintroduces a translations menu listing blank entries. With no
   locales configured the plugin leaves those entries unlabeled and VitePress renders nothing. `nav`, `sidebar`
@@ -275,72 +253,46 @@ replaces `defineConfig`, serves `docs/src` at the root, and serves every subfold
   plugin prefixes internal links with the version itself (a `base` on each sidebar group, which VitePress
   concatenates onto each child link; a joined path on each nav link) and leaves `http…` links and anything
   flagged `skipVersioning` alone, so a rewrite would publish `/v10.1.x/v10.1.x/…`. A nav is keyed by the
-  **bare** segment (`'v10.1.x'`) — `'/v10.1.x/'` silently falls back to the root nav. And every nav carries
-  its own `VersionSwitcher`, because the plugin only injects the version list into a component it finds in
-  that locale's nav. A tag without the file (`v10.1.1` and older) gets the root navigation, which is what it
+  **bare** segment (`'v10.1.x'`) — `'/v10.1.x/'` silently falls back to the root nav, which is the current line's.
+  And every nav carries its own `VersionSwitcher`, because a version's own nav replaces the root one whole. A tag
+  without the file (`v10.1.1` and older) gets the root navigation, which is what it
   was built with. Verified by editing one archived copy's label and building: only that version showed it.
   The root file is imported by `config.mts`, so editing it restarts the dev server. Check `.dist` for `//`
   in an href after touching it.
-- **Every version indexes itself, and `search` carries no options at all.** The plugin gives each archived
-  version its own locale and VitePress builds one index per locale, so a search on `/v10.0.x/` only ever sees
-  `/v10.0.x/` and the root index holds no archived page — the duplicate-hits-across-versions problem cannot
-  arise, and the `_render` that used to blank `archive/` was guarding against it. What that actually did was
-  leave every archived page with a search box over an empty index (`documentCount: 0`), the copy every package
-  README points a reader at included. Measured after removing it: root 210 documents, `v10.0.x` 196,
-  `v10.1.x` 210, and zero archived paths in the root index. The **sitemap** drops only the newest line's archived copy, for the matching reason: it is byte-identical to
-  the root, and submitting both asks a crawler to pick a canonical between two copies of one page. Every other
-  version is different content and is submitted — with a preview at the root, `/v10.1.x/` is where the stable
-  documentation lives. Redirect stubs are dropped in every version.
-- **`editLink` is switched off for archived versions** by a post-processing loop at the bottom of `config.mts`,
-  next to the mermaid `optimizeDeps` fix. Inherited, it would offer to edit the file living at that path on
+- **Every version indexes itself, and `search` carries no options at all.** The plugin gives each version its own
+  locale and VitePress builds one index per locale, so a search on `/v10.0.x/` only ever sees `/v10.0.x/`. The
+  **sitemap** submits every version, since each is different content — with a preview as the current line, `/v10.1.x/`
+  is where the stable documentation lives. The addresses without a version are not in it, and the redirect stubs are
+  dropped in every version.
+- **`editLink` is switched off for archived versions** by a post-processing loop at the bottom of `config.mts`.
+  Inherited, it would offer to edit the file living at that path on
   `master` today — different content, from a line the reader deliberately is not reading.
-- **The `VersionSwitcher` component is used rather than the built-in dropdown**, registered in
+- **The packaged `VersionSwitcher` component is used rather than the built-in dropdown**, registered in
   `.vitepress/theme/index.ts` and placed in the nav as `{ component: 'VersionSwitcher' }` with
   `versionSwitcher: false` to suppress the built-in one. It keeps the reader on the page they were reading,
-  which is the whole point when the link that brought them came out of a package README and named a page.
-  **It lives in `.vitepress/theme/components/VersionSwitcher.vue` — our copy of the packaged component**,
-  because neither the ordering nor the labels are configurable upstream: the menu is built straight off the
-  `versions` Set, whose order is whatever `readdirSync` returned (alphabetical, so oldest first), and each
-  entry's text *is* its path segment, so a label cannot be smuggled in without breaking the link. Three
-  behaviors are ours and all should survive a version bump of the package. **Newest first**, sorted on the
-  `X.Y` in `v<major>.<minor>.x` rather than as a string, so `v10.9.x` does not fall below `v10.10.x` the
-  first time a line reaches double digits. And **`latest` is a label, not a destination**: upstream offered
-  the current version as its own entry named after `versionsConfig.current`, so the menu read `latest`,
-  `v10.0.x`, `v10.1.x` — three items for two lines, with nothing saying the first two are the same pages.
-  The newest line's archived copy is byte-identical to the root while it is current, so the two collapse into
-  one entry, `v10.1.x (Latest)`, **linking to the root**: that is what the sitemap advertises and what every
-  page's canonical names, so the switcher must not send readers to the duplicate instead. The consequence to
-  expect is that on `/v<newest>.x/` itself no entry is marked active, because the entry points at the root —
-  the button still reads the active label. And **no link leaves the site**: on a page that does not exist
-  `relativePath` is whatever the address bar holds, so `page-segments.mjs` beside the component passes on only a path
-  made of plain segments and sends every other one to the version's home page. It is an allowlist because removing
-  the segments that look wrong did not hold: VitePress rewrites the link once more after the component built it.
-  **It renders only after mount, and that is load-bearing.** Everything it computes reads router and site
-  state -- `relativePath`, `localeIndex`, and the `versions` Set the plugin injects as a nav-item prop --
-  which do not line up between the server render and the client's first render. Vue bailed out of hydrating
-  the nav and re-created the tree from there down, leaving the server's copy of everything after the nav bar
-  **orphaned in the DOM**: a second sidebar, a second content column and a second footer, on every page of
-  every version, with `Hydration completed but contains mismatches` in the console. Matching the server
-  (rendering nothing) until `onMounted` makes the first client render agree, hydration completes, and the
-  switcher appears a tick later -- invisible for a nav control. Measured before and after with
-  `--dump-dom`: `class="VPContent"` twice per page, once after.
-  Two traps when re-testing this. The duplication is **site-wide**, so a page with no diagram and no badge
-  still shows it -- do not conclude from one page that the content is at fault. And it is invisible to
-  `docs:build`; only the rendered DOM shows it.
-  One known wart, inherited and left as-is: targets are built from `relativePath`, so links read
-  `/reference/query-string/index` rather than `/reference/query-string/` — served correctly by GitHub Pages
-  (measured: that form, the trailing-slash form and `/index.html` all answer 200), but not the canonical
-  form, which is why `transformPageData` emits a canonical at all.
+  which is the whole point when the link that brought them came out of a package README and named a page; where the
+  other version has no such page, it opens that version's home. The current line is labeled `latest`, or `preview`
+  while its release is a prerelease (`latestLabel` in `config.mts`). It resolves its props from an imported type, which
+  is why **`typescript` is a devDependency**: without it `vitepress build` fails on that component.
+  Two things to check in a browser when the package is bumped, because `docs:build` sees neither. **No link may leave
+  the site** on a page that does not exist, where the path is whatever the address bar holds (`/v10.1.x//evil.example/`):
+  the component links only to published pages. And **hydration has to complete**: a component in the nav that renders
+  something else on the server than in the browser leaves the server's copy of the page in the DOM, a second sidebar
+  and a second content column on every page, with `Hydration completed but contains mismatches` in the console. One
+  `class="VPContent"` per page is the check.
+  One known wart, left as it is: the links read `/reference/query-string/index` rather than
+  `/reference/query-string/` — served correctly by GitHub Pages (measured: that form, the trailing-slash form and
+  `/index.html` all answer 200), but not the canonical form, which is why `transformPageData` emits a canonical at all.
 - **Every content page carries a `<link rel="canonical">`, emitted by `transformPageData` in `config.mts`.**
-  That is what the wart above makes necessary: the switcher links the `/index` form from every page of every
-  version, so without it each page is crawlable at two addresses while the sitemap advertises one. One tag in
-  the built file covers all of that file's addresses. **Archived pages point at themselves**, not at the root —
-  they are a different version's content, and saying otherwise becomes a lie the moment their line stops being
-  the newest. The four redirect stubs are **skipped**: they already say "do not index" three ways, and pairing
-  `noindex` with a canonical sends a crawler contradictory instructions. The published origin is `SITE` in
-  `scripts/site.mjs`, which also produces `base`, the favicon prefix, `sitemap.hostname` and the address the
-  scripts look for — the canonical is the one nothing checks, so a rename that missed it would leave
-  every page naming an address that no longer exists while the sitemap correctly advertised the new one.
+  That is what the wart above and the addresses without a version make necessary: without it each page is crawlable at
+  several addresses while the sitemap advertises one. One tag in the built file covers all of them. **Archived pages
+  point at themselves**, not at the current line — they are a different version's content — which is why the plugin's own
+  canonical, which names the newest version's page, is off (`canonical: false`). The four redirect stubs are
+  **skipped**: they already say "do not index" three ways, and pairing `noindex` with a canonical sends a crawler
+  contradictory instructions. The published origin is `SITE` in `scripts/site.mjs`, which also produces `base`, the
+  favicon prefix, `sitemap.hostname` and the address the scripts look for — the canonical is the one nothing checks, so
+  a rename that missed it would leave every page naming an address that no longer exists while the sitemap correctly
+  advertised the new one.
 - **`scripts/site.mjs` holds what `config.mts` and the scripts have to agree on**: that origin, the list of
   archived versions, every page with the address it is served at, which pages are redirect stubs (read from their
   front matter, so a new stub needs no list), the ids of a built page, and `failOn`, which reports **every** problem
@@ -356,48 +308,21 @@ replaces `defineConfig`, serves `docs/src` at the root, and serves every subfold
 - **The reading-preferences menu is `@nolebase/vitepress-plugin-enhanced-readabilities`**, mounted into the
   `nav-bar-content-after` and `nav-screen-content-after` slots in `.vitepress/theme/index.ts` (Layout Switch,
   which widens the content for the wide SQL blocks and tables, plus Spotlight). It needs **both** halves of
-  the `vite` block in `config.mts`: it ships raw `.vue` in its dist, so `optimizeDeps.exclude` keeps the dev
+  the `vite` block in `config.mts`, as `@viteplus/versions` does: it ships raw `.vue` in its dist, so `optimizeDeps.exclude` keeps the dev
   server from pre-bundling it (otherwise the menu silently never mounts) and `ssr.noExternal` makes Vite
   bundle it for SSR instead of letting Node `require` a `.vue` file (otherwise the production build fails
-  while rendering). Same pairing as the MDS Dynamics docs. Extending the theme this way does not disturb
-  mermaid, which registers through a Vite alias rather than through the theme — verified in the rendered DOM,
-  not assumed.
-- Mermaid comes from `vitepress-plugin-mermaid` via `withMermaid()`. It declares a peer on VitePress 1.x and we
-  run the 2.0 alpha, so pnpm prints an unmet-peer warning; the diagrams render regardless (same pairing as the
-  MDS Dynamics docs). If they ever stop rendering, that warning is the first place to look.
-- **`withMermaid()` reads two separate keys and they are not interchangeable.** `mermaid` is the runtime
-  config handed to `mermaid.initialize()`; `mermaidPlugin` is the markdown rule's own options. Setting
-  `class` under the first does nothing at all -- the rule only ever reads `mermaidPlugin.class`.
-- **The diagrams are `mermaid-diagram`, not `mermaid`, and that rename is a second line of defense rather
-  than the fix it was first taken for.** The symptom was that **every page carrying a diagram rendered the
-  diagram and then "Syntax error in text" underneath it**. The sources were never wrong -- all six parse
-  cleanly, and the correct rendering beside the error proves it: mermaid's own sweep had found a stray,
-  empty `.mermaid` div and replaced it with its error graphic. `startOnLoad: false` does **not** close that;
-  it was tried and the sweep still ran. Renaming does, because the component renders explicitly by id and
-  never needs to be found by a selector.
-  **Where that stray div came from was diagnosed wrongly at first**, and the wrong answer is recorded here
-  because it is the one a reader will reach for again: it looked like the mermaid component's own
-  `<Suspense>` failing to hydrate. It was not. The whole page was being duplicated -- see the
-  VersionSwitcher note above -- and the second `.mermaid` div was one symptom among a second sidebar, a
-  second content column and a second footer. Fixing the switcher removes the stray div at the source. The
-  rename stays anyway: it costs nothing and it keeps mermaid's global sweep off anything it did not create.
-  Two consequences. `.vitepress/theme/mermaid.css` is written against `.mermaid-diagram`, so the two must be
-  renamed together. And the symptom is invisible to every check in `docs:build` -- it appears only in a
-  browser, so it is what the rendered-DOM check exists for.
-- **`optimizeDeps.include` is post-processed at the bottom of `config.mts`, and both edits are about that
-  plugin's age.** It hardcodes mermaid's *dependencies* by name, from 2024, so the list drifts in both
-  directions as mermaid moves. `debug` is dropped because mermaid 11 no longer has it and Vite logged an
-  unactionable "Failed to resolve dependency" on every dev start. **`mermaid` itself is added**, and that one is
-  not cosmetic: the plugin never names the package it is a plugin for, and Vite does not crawl inside
-  `node_modules` for imports, so mermaid was served to the browser raw — and with it its CommonJS
-  dependencies, where `import fastdom from 'fastdom'` throws and **`pnpm docs:dev` renders a completely blank
-  page**. Pre-bundling mermaid pulls the whole subtree into one ES module and fixes the class, not the
-  instance; adding the individual leaf dependency instead does not work, because mermaid stays raw and the next
-  CommonJS dependency down fails the same way.
-  Two things make this easy to lose an evening to. The production build is **unaffected** — it bundles
-  properly, so `pnpm docs:build` is green either way and CI can never catch it. And the dep cache is **not** at
-  `node_modules/.vite`: VitePress points `cacheDir` at `.vitepress/cache`, so that is what to delete when
-  forcing re-optimization, and `.vitepress/cache/deps/` is where to look to see what actually got pre-bundled.
+  while rendering).
+- **The diagrams are drawn by our own component**, `.vitepress/theme/components/MermaidDiagram.vue`: a fence rule in
+  `config.mts` puts it in the place of a ```` ```mermaid ```` block, and it mounts the diagram in the browser. There is no
+  VitePress plugin in between, because the one there is does not follow mermaid's majors. The labels in our diagrams
+  are HTML (`<code>`, line breaks), which mermaid draws only with `@mermaid-js/plugin-html-labels` registered, so the two
+  packages are bumped together. The element is `mermaid-diagram`, never `mermaid`: mermaid looks for that class on
+  its own and draws "Syntax error in text" over whatever it finds. After a bump, look at the diagrams in a browser, in
+  light and dark mode: a missing label or a badly wrapped one leaves `docs:build` green.
+- **When `pnpm docs:dev` renders a blank page and the build is fine**, suspect the dependency cache: Vite converts the
+  CommonJS packages under mermaid only when it pre-bundles mermaid itself, and the production build is unaffected, so CI
+  cannot catch it. The cache is at `.vitepress/cache`, not at `node_modules/.vite`; delete that to force a new run, and
+  look into `.vitepress/cache/deps/` to see what got pre-bundled.
 
 ## graphify — read the graph before the source
 The knowledge graph at `graphify-out/` (god nodes, communities, cross-file edges) is **not committed** — it is
@@ -766,13 +691,12 @@ needs, in order — most of them are guarded, and the guard fires *after* the ta
    (`v10.0.0-rc.1`); `publish.yml` compares them and refuses the publish otherwise, because nuget.org unlists
    but never deletes.
 2. **At a `Y` bump only** (a new `X.Y` line), open its documentation copy in the **same PR as the version
-   bump**: in `docs/scripts/sync-archive.mjs`, turn the previously newest line into a line entry
-   (`{ segment: 'v10.1.x', line: 'v10.1.' }`) and add the new line as `WORKING_TREE`; then repoint every site URL
+   bump**: put the new line first in `versions` in `docs/scripts/sync-archive.mjs`; then repoint every site URL
    in the **four package READMEs** and `<PackageProjectUrl>` in `Directory.Build.props` to `/v<new line>.x/`.
    The root README stays on the unversioned paths — it is read on GitHub against `master`, and it ships in no
    package. Both halves belong before the merge, because `verify-frozen-urls.mjs` runs inside `ci-ok` and
-   fails on a README URL the build does not publish. A `Z` release touches none of this: the line's copy is
-   already `WORKING_TREE`, and an older line's entry finds its newest tag at build time.
+   fails on a README URL the build does not publish. A `Z` release touches none of this: the newest line is
+   `docs/src`, and an older line's newest tag is found at build time.
 3. **At a stable release only**, move each `PublicAPI.Unshipped.txt` into its `PublicAPI.Shipped.txt`. That is
    what makes a later removal an RS0017 build error. Do **not** do it for an `-rc.N`: an rc-only member promoted
    to *shipped* cannot then be dropped before stable without fighting the analyzer.

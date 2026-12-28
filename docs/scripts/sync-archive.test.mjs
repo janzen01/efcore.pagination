@@ -1,4 +1,4 @@
-// Covers the pure halves of sync-archive.mjs and src-exclude.mjs.
+// Covers the pure halves of sync-archive.mjs and src-exclude.mjs, and what site.mjs writes into the build.
 //
 // Most cases here were found by review rather than imagined: each of those had been verified once by hand, by
 // editing the config or the manifest, building, and reverting -- which left nothing behind to notice a
@@ -13,11 +13,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import {
-	blobsAt, isSkipped, leaked, newestOf, parseBatchStream, siteAbsolute, strays, versioned, writeArchive
-} from './sync-archive.mjs'
+import { blobsAt, isSkipped, newestOf, parseBatchStream, writeArchive } from './sync-archive.mjs'
 import { expandDirectoryPatterns, readSrcExcludePatterns, srcExcludeMatcher } from './src-exclude.mjs'
 import { NAVIGATION, navigationIn, versionedNavigation } from './navigation.mjs'
+import { publishUnversioned } from './site.mjs'
 
 const SEGMENT = 'v10.1.x'
 
@@ -86,45 +85,6 @@ test('archived copies skip shared chrome and excluded pages', () => {
 	assert.equal(isSkipped('guide/index.md', excluded), false)
 })
 
-test('links are rewritten to sit behind the version segment', () => {
-	assert.equal(versioned('See [it](/guide/getting-started/).', SEGMENT), 'See [it](/v10.1.x/guide/getting-started/).')
-	assert.equal(versioned('      link: /reference/query-string/', SEGMENT), '      link: /v10.1.x/reference/query-string/')
-	assert.equal(
-		versioned("      content: '0; url=/efcore.pagination/recipes/'", SEGMENT),
-		"      content: '0; url=/efcore.pagination/v10.1.x/recipes/'")
-})
-
-test('what must survive the rewrite untouched', () => {
-	const github = 'The [Releases](https://github.com/janzen01/efcore.pagination/releases) page.'
-	assert.equal(versioned(github, SEGMENT), github)
-
-	const asset = '    src: /icon.svg'
-	assert.equal(versioned(asset, SEGMENT), asset)
-	assert.deepEqual(strays(asset), [], '/icon.svg is served from the site root for every version')
-})
-
-test('leaked names the section path, and passes a versioned link', () => {
-	assert.deepEqual(leaked('See [it](/guide/).', SEGMENT), ['/guide/'])
-	assert.deepEqual(leaked('See [it](/v10.1.x/guide/).', SEGMENT), [])
-	assert.deepEqual(leaked(versioned('[a](/guide/) [b](/recipes/)', SEGMENT), SEGMENT), [])
-})
-
-test('an absolute site URL is reported as its own case', () => {
-	// None of the rewrites key off a hostname, so this stays unversioned; `leaked` alone could only describe
-	// it as a fragment of the hostname.
-	const page = 'See [it](https://janzen01.github.io/efcore.pagination/guide/).'
-
-	assert.deepEqual(siteAbsolute(page), ['https://janzen01.github.io/efcore.pagination/guide/'])
-
-	// Called a second time on matching input, because the pattern is a module-level `g` regex shared by every
-	// page: `matchAll` works on a clone today, but switching this to `.test()` or `.exec()` would make it
-	// stateful and silently skip every other page's URL -- a leak going unreported, which is the one outcome
-	// this check exists to prevent. Asserting against non-matching input would pass either way.
-	assert.deepEqual(siteAbsolute(page), ['https://janzen01.github.io/efcore.pagination/guide/'])
-
-	assert.deepEqual(siteAbsolute('The [Releases](https://github.com/janzen01/efcore.pagination/releases) page.'), [])
-})
-
 test('a header with no usable size is refused as itself', () => {
 	// Unchecked, the offset goes to NaN and the next read restarts from the top of the stream, so the failure
 	// surfaces as the sha check complaining about response order -- a bug in git that is not there.
@@ -182,18 +142,6 @@ test('an answer out of request order is refused rather than mapped', () => {
 	assert.throws(
 		() => parseBatchStream(batch(['bbb', 'second']), [{ sha: 'aaa', path: 'guide/index.md' }]),
 		/answered for bbb where aaa \(docs\/src\/guide\/index\.md\)/)
-})
-
-test('strays reports a root-absolute link to an unknown section', () => {
-	assert.deepEqual(strays('[a](/faq/)'), ['/faq/'])
-	assert.deepEqual(strays('[a](/guide/)'), [], 'a known section is rewritten, not reported')
-	assert.deepEqual(strays('[a](https://example.com/guide/)'), [], 'only root-absolute links')
-
-	// `versioned` rewrites a titled link, so this had to see one too -- otherwise a titled link to a section
-	// it does not know stayed pointing at the current version, archived under a frozen URL, unreported.
-	assert.deepEqual(strays('[a](/faq/ "FAQ")'), ['/faq/'], 'a title must not hide the destination')
-	assert.deepEqual(strays('[a](</faq/>)'), ['/faq/'], 'nor may angle brackets')
-	assert.deepEqual(strays('[a](/guide/ "Guide")'), [], 'a known section is still rewritten, not reported')
 })
 
 // The writer's side effects are three cases below: the idempotent write with its prune, the case-only rename, and
@@ -290,3 +238,24 @@ test('a line is archived from its newest stable release, or its newest prereleas
 	assert.equal(newestOf(['v10.1.2-rc.1', 'v10.1.1']), 'v10.1.1')
 	assert.equal(newestOf([]), undefined)
 })
+
+test('every page of the current version answers at its address without the version', () => scratch((root) => {
+	const pages = { 'index.html': 'home', 'guide/index.html': 'guide' }
+
+	for (const [path, title] of Object.entries(pages)) {
+		mkdirSync(join(root, SEGMENT, path, '..'), { recursive: true })
+		writeFileSync(join(root, SEGMENT, path), `<head><title>${title}</title></head>`)
+	}
+
+	// The front page is written by the plugin before this runs, and it has to end up like every other page.
+	writeFileSync(join(root, 'index.html'), 'written by the plugin')
+	publishUnversioned(root, SEGMENT)
+
+	for (const [path, title] of Object.entries(pages)) {
+		const [, address, rest] = readFileSync(join(root, path), 'utf8')
+			.match(/^<head><script>history\.replaceState\(null,'',"([^"]+)"\+location\.search\+location\.hash\)<\/script>(.*)$/)
+
+		assert.equal(address, `/efcore.pagination/${SEGMENT}/${path.replace('index.html', '')}`)
+		assert.equal(rest, `<title>${title}</title></head>`, 'the page itself is the one the version has')
+	}
+}))
