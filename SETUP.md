@@ -105,10 +105,8 @@ The site under `docs/` is a [VitePress](https://vitepress.dev) project, publishe
 change goes live with the next release rather than on merge. `pnpm` comes from corepack, pinned by the
 `packageManager` field.
 
-The site is versioned: `docs/src` is the current line and is served at the site root, and one copy per
-released line — the current one included — is generated into `docs/archive/` and served at `/v<line>.x/`
-before every dev server and build. The current line's copy is read from the working tree, but only the files
-git tracks, so an untracked draft cannot be archived and advertised from a build CI will not reproduce. That directory is **not in
+The site is versioned: every line is served at `/v<line>.x/`. `docs/src` is the current one, and one copy per older
+released line is generated into `docs/archive/` before every dev server and build. That directory is **not in
 git** — it is rebuilt from the release tags, so **a clone needs its tags** (a shallow one will not build).
 Edit `docs/src`; the archive is regenerated and any change to it is discarded.
 

@@ -6,46 +6,39 @@
 // tool would then have to be told to ignore them. Generating instead means there is nothing to ignore.
 //
 // Why a copy per line exists at all: the URLs in this site ship inside the package READMEs, and nuget.org
-// renders those per version forever. `docs/src` is served at the root and is the newest release, so the 10.0.0
-// READMEs -- which advertise unversioned paths -- keep landing on something current. Every README from 10.1.0
-// on advertises `/v<major>.<minor>.x/...` instead, which is what this script publishes.
+// renders those per version forever. Every README from 10.1.0 on advertises `/v<major>.<minor>.x/...`, its own
+// line, so each line has to stay published. The newest line needs no copy: `docs/src` is served at its address.
 //
 // The boundary is the *library's* breaking-change component, not the release number: within one line the third
 // component only ever adds surface, so a frozen link can name something newer than the reader has, but never
 // something that no longer exists. Removing needs a new line, which gets its own copy.
 //
+// The pages are archived exactly as they were released. Everything that has to become version-aware in them, a
+// root-absolute link or the target of a redirect stub, is handled while the site is built (.vitepress/config.mts).
+//
 // Writes are idempotent: a file is only touched when its bytes change, and anything the run did not produce is
-// pruned. That is what lets the dev server re-run this on every edit without a storm of HMR updates, and what
-// keeps a `docs:build` in one terminal from yanking the archive out from under a `docs:dev` in another.
+// pruned. That is what keeps a `docs:build` in one terminal from yanking the archive out from under a `docs:dev`
+// in another.
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, relative, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { BASE, SITE, filesIn } from './site.mjs'
 import { configuredSrcExclude } from './src-exclude.mjs'
 
 const docs = join(dirname(fileURLToPath(import.meta.url)), '..')
 const root = join(docs, '..')
-const src = join(docs, 'src')
 const archive = join(docs, 'archive')
 
-// The newest line has no tag of its own, so it is whatever docs/src holds right now. That is correct in both
-// places it matters: locally it is what you are editing, and in CI the deploy checks out the newest tag in the
-// repository before it builds (docs-build.yml), so the working tree *is* that release. A line only moves off
-// the working tree once a newer line exists.
-export const WORKING_TREE = null
-
-// Segment -> where its docs/src comes from. The segment is the URL path verbatim, and it is frozen the moment a
-// README advertising it reaches nuget.org, so it is never renamed and never dropped -- only added to. An older
-// line names its tag *prefix* rather than a tag: the newest release of that line is found at build time (see
-// `newestOf`), so a servicing release reaches its archived copy with the next deploy and nobody edits this list.
-export const versions = [
-	{ segment: 'v11.0.x', ref: WORKING_TREE },
-	{ segment: 'v10.1.x', line: 'v10.1.' },
-	{ segment: 'v10.0.x', line: 'v10.0.' }
-]
+// The released lines, newest first. A name is the URL segment verbatim, and it is frozen the moment a README
+// advertising it reaches nuget.org, so it is never renamed and never dropped -- only added to.
+//
+// The first one is docs/src itself. That is correct in both places it matters: locally it is what you are editing, and
+// in CI the deploy checks out the newest tag in the repository before it builds (docs-build.yml), so docs/src *is* that
+// release. Every other line is archived from the newest release of the line, found at build time (see `newestOf`), so a
+// servicing release reaches its archived copy with the next deploy and nobody edits this list.
+export const versions = ['v11.0.x', 'v10.1.x', 'v10.0.x']
 
 // `public/` is site chrome, served from the site root where one copy serves every version. `cs/` was an
 // abandoned Czech landing page: it is gone from docs/src, so no `srcExclude` pattern covers it any more, but
@@ -58,75 +51,6 @@ const ALWAYS_SKIPPED = ['cs/', 'public/']
  */
 export const isSkipped = (path, excluded) =>
 	ALWAYS_SKIPPED.some((prefix) => path.startsWith(prefix)) || excluded(`src/${path}`)
-
-// The only root-absolute in-site links the content actually contains, measured rather than assumed. Anything
-// else that looks absolute is reported instead of rewritten -- see `strays`.
-const SECTIONS = 'guide|integrations|recipes|reference'
-
-// `/icon.svg` is the one root-absolute path that must survive unprefixed: it is a public asset, served from
-// the site root for every version.
-const SHARED_ASSETS = new Set(['/icon.svg'])
-
-const SECTION_PATH = new RegExp(`^/(?:${SECTIONS})/`)
-
-// `matchAll` works on an internal clone and `replace` resets `lastIndex`, so a `g`-flagged pattern is safe to
-// share. The segment-dependent ones are built once per version rather than once per page: `versioned` and
-// `leaked` are called for every file, and recompiling three fixed patterns 78 times a run bought nothing.
-const SITE_URL = new RegExp(`${RegExp.escape(SITE)}\\S*`, 'g')
-
-const patterns = new Map()
-
-const patternsFor = (segment) => {
-	if (!patterns.has(segment)) {
-		patterns.set(segment, {
-			leak: new RegExp(`(.{0,${segment.length + 1}})(/(?:${SECTIONS})/)`, 'g'),
-			markdownLink: new RegExp(`\\]\\((/(?:${SECTIONS})/)`, 'g'),
-			frontMatterLink: new RegExp(`^(\\s*link:\\s+)(/(?:${SECTIONS})/)`, 'gm')
-		})
-	}
-
-	return patterns.get(segment)
-}
-
-// A root-absolute link to something this script does not know how to version. Left unrewritten it would
-// silently point back at the root -- at the newest release rather than at this version -- and nothing
-// downstream would catch it: the target exists, so `ignoreDeadLinks` is satisfied and verify-anchors resolves
-// it to a real page.
-export const strays = (text) => [
-	// The destination is read without requiring the closing paren, because a link may carry a title
-	// (`](/faq/ "FAQ")`) or wrap the target in angle brackets. Demanding `)` made this blind to exactly those
-	// two forms while `versioned` rewrote them happily -- so a titled link to an unknown section was archived
-	// still pointing at the current version, which is the one thing this check exists to refuse.
-	...[...text.matchAll(/\]\(<?(\/[^)\s>]*)/g)],
-	...[...text.matchAll(/^\s*(?:link|src):\s+(\/\S*)/gm)]
-]
-	.map(([, link]) => link)
-	.filter((link) => !SECTION_PATH.test(link) && !SHARED_ASSETS.has(link))
-
-// The site's own absolute URL, which none of the rewrites touch: they all key off a leading slash. It is the
-// same leak wearing a hostname, and it is easy to write by accident because every package README is full of
-// them -- so it is reported as its own case rather than left to `leaked`, which could only describe it as a
-// fragment of the hostname.
-export const siteAbsolute = (text) => [...text.matchAll(SITE_URL)]
-	.map(([link]) => link.replace(/[).,;:!?]+$/, ''))
-
-// The post-condition, checked on the rewritten text: every section path in an archived page must sit behind
-// this version's segment. This is the check that actually bites. An unversioned section link is not a dead
-// link -- it resolves, to the same path in the *current* version -- so `ignoreDeadLinks` is satisfied and
-// verify-anchors finds a real heading on a real page. Measured before being written: the content mentions
-// these paths only inside links, never in prose, so this is exact rather than noisy.
-export const leaked = (text, segment) =>
-	[...text.matchAll(patternsFor(segment).leak)]
-		.filter(([, before]) => !before.endsWith(`/${segment}`))
-		.map(([, , path]) => path)
-
-export const versioned = (text, segment) => text
-	// Markdown links written root-absolute, which is how the guide crosses a section boundary.
-	.replace(patternsFor(segment).markdownLink, `](/${segment}$1`)
-	// The home layout carries its links in front matter instead, as `link:` under hero actions and features.
-	.replace(patternsFor(segment).frontMatterLink, `$1/${segment}$2`)
-	// The four redirect stubs meta-refresh to an absolute target, `base` included.
-	.replaceAll(`url=${BASE}`, `url=${BASE}${segment}/`)
 
 const git = (args, options) => execFileSync('git', args, { cwd: root, maxBuffer: 1 << 28, ...options })
 
@@ -230,35 +154,16 @@ const tagsOf = (line) => git(['-c', 'versionsort.suffix=-', 'tag', '-l', `${line
 	.split('\n')
 	.filter(Boolean)
 
-// A manifest entry's ref: its pinned tag, the working tree, or the newest release of its line.
-const refOf = ({ ref, line }) => {
-	if (line === undefined) return ref
-
+// The tag an older line is archived from. The line's name ends with the `x` its tags have a number in place of.
+const refOf = (version) => {
+	const line = version.slice(0, -1)
 	const found = newestOf(tagsOf(line))
+
 	if (found === undefined) {
 		throw new Error(`no tag starts with ${line} -- a shallow clone has no tags, and this needs them. ${FETCH_TAGS}`)
 	}
 
 	return found
-}
-
-// The newest line is read from disk rather than from a ref, because it is the content being edited -- but
-// only the files git knows about. Archiving whatever happens to sit under docs/src would put an untracked
-// draft into the archive, build it, and let verify-frozen-urls report a package README's URL as satisfied
-// from a page CI does not have -- and that URL is what the next release freezes on nuget.org forever.
-// Filtering the walk rather than reading the index directly keeps a locally deleted file simply absent.
-const contentsOf = (ref) => {
-	if (ref !== WORKING_TREE) return blobsAt(ref)
-
-	const tracked = new Set(git(['ls-files', '-z', '--', 'docs/src']).toString('utf8')
-		.split('\0')
-		.filter(Boolean)
-		.map((path) => path.slice('docs/src/'.length)))
-
-	return filesIn(src)
-		.map((file) => [relative(src, file).replaceAll('\\', '/'), file])
-		.filter(([path]) => tracked.has(path))
-		.map(([path, file]) => [path, readFileSync(file)])
 }
 
 const fail = (lines) => {
@@ -281,9 +186,8 @@ const prune = (dir, files) => {
 
 /**
  * Makes `dir` hold exactly `files`, a map of path to contents, and returns the paths it wrote. A file is written only
- * when its bytes changed, and whatever is not in the map goes. That is what lets the dev server re-run this on every
- * save: an unchanged page costs nothing, and a page renamed or deleted in docs/src cannot linger in an archived copy
- * and keep being published at its frozen URL.
+ * when its bytes changed, and whatever is not in the map goes, so a page that left a line, or a line that became the
+ * newest one, cannot linger here and keep being published.
  *
  * The prune comes first. NTFS and APFS keep the old spelling of a name that is written again in another case, so a
  * page written before the old one is gone would land under the old name, and the prune would then delete it.
@@ -307,22 +211,19 @@ const main = () => {
 
 	const excluded = configuredSrcExclude()
 	const files = new Map()
-
-	const found = []
 	const sources = []
 
-	for (const entry of versions) {
+	for (const version of versions.slice(1)) {
 
-		const { segment } = entry
 		let ref
 		let entries
 		try {
-			ref = refOf(entry)
-			entries = contentsOf(ref)
-			sources.push(`${segment} from ${ref ?? 'the working tree'}`)
+			ref = refOf(version)
+			entries = blobsAt(ref)
+			sources.push(`${version} from ${ref}`)
 		} catch (error) {
 			fail([
-				`\nCannot read docs/src at ${ref ?? (entry.line ? `the newest ${entry.line}* tag` : 'the working tree')} for ${segment}.\n`,
+				`\nCannot read docs/src at ${ref ?? 'the newest tag'} for ${version}.\n`,
 				`${error.message}\n`
 			])
 		}
@@ -332,59 +233,24 @@ const main = () => {
 		// and carries nothing under docs/src, and the release checklist invites adding older lines.
 		if (entries.length === 0) {
 			fail([
-				`\n${segment} would be empty: ${ref ?? 'the working tree'} carries no files under docs/src.\n`,
+				`\n${version} would be empty: ${ref} carries no files under docs/src.\n`,
 				'A tag from before the VitePress site existed has nothing to archive -- v10.0.0 is one of those.\n' +
-				'Point the entry at a ref that has the documentation, or drop it from `versions`.\n'
+				'Drop the line from `versions`.\n'
 			])
 		}
 
 		for (const [path, contents] of entries) {
-
-			if (isSkipped(path, excluded)) continue
-
-			const target = join(archive, segment, path)
-
-			if (!path.endsWith('.md')) {
-				files.set(target, contents)
-				continue
-			}
-
-			const text = contents.toString('utf8')
-			const rewritten = versioned(text, segment)
-
-			const report = (links, reason) => {
-				for (const link of new Set(links)) found.push(`  ${segment}/${path} -> ${link}   (${reason})`)
-			}
-
-			report(strays(text), 'unknown section')
-			report(siteAbsolute(text), 'absolute site URL')
-			report(leaked(rewritten, segment), 'still unversioned')
-
-			files.set(target, Buffer.from(rewritten, 'utf8'))
-
+			if (!isSkipped(path, excluded)) files.set(join(archive, version, path), contents)
 		}
 
 	}
 
-	// The whole archive rather than each segment, which is what drops a segment that has left the manifest.
+	// The whole archive rather than each line, which is what drops a line that has left the list.
 	writeArchive(archive, files)
 
-	if (found.length > 0) {
-		fail([
-			'\nThese links would leave an archived page pointing back out of its own version:\n',
-			...found,
-			'\nAn unversioned link lands on the same path in the current version -- a different release\n' +
-			'under a frozen URL -- and nothing downstream catches it, because the page it reaches exists.\n' +
-			'"unknown section": add it to SECTIONS, or to SHARED_ASSETS if it is served from the site root.\n' +
-			'"absolute site URL": write it as a root-relative link, so the rewrites can version it.\n' +
-			'"still unversioned": the link uses a syntax `versioned` does not rewrite yet.\n'
-		])
-	}
-
-	const built = sources.join(', ')
 	const pages = [...files.keys()].filter((file) => file.endsWith('.md')).length
 
-	console.log(`Archived ${pages} pages across ${versions.length} versions (${built}).`)
+	console.log(`Archived ${pages} pages across ${sources.length} versions (${sources.join(', ')}).`)
 
 }
 

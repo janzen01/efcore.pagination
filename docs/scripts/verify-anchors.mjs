@@ -15,13 +15,19 @@
 // never for navigation inside the site. Nothing else catches one: `ignoreDeadLinks` is satisfied because the stub
 // is a real page, and the frozen-URL check reads only the READMEs. The reader gets "This page has moved" and a
 // meta refresh to a section overview, from a page that is `noindex` and out of site search.
+//
+// And it fails the build when a built page links out of its own version, or to a page that is not there. Every page is
+// published under its version, and an address without one moves on to the newest: a reader of an older version would
+// leave it without being told, and nothing else notices, because the page they land on exists. A page that is not there
+// can come from the navigation, whose links `ignoreDeadLinks` does not see.
 
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join, dirname, relative, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { failOn, idsOf, pagesOf, redirectStubs } from './site.mjs'
+import { SITE, failOn, idsOf, pagesOf, redirectStubs } from './site.mjs'
 import { configuredSrcExclude } from './src-exclude.mjs'
+import { versions } from './sync-archive.mjs'
 
 // The argument is there for scripts/verify.test.mjs, which points this at a fixture. `srcExclude` is read from this
 // site's own config either way.
@@ -38,22 +44,49 @@ const excluded = configuredSrcExclude()
 
 const isExcluded = (file) => excluded(relative(root, file).replaceAll('\\', '/'))
 
-// The archive is checked as well, and that is not ceremony: its links are rewritten from root-absolute to
-// version-absolute by scripts/sync-archive.mjs, and one it fails to rewrite still resolves -- to the page at the
-// same path in the *current* version. That is a different version's content under a frozen URL, and nothing else in
-// the pipeline notices, because the page it lands on genuinely exists.
-const pages = pagesOf(root).filter(({ file }) => !isExcluded(file))
+// The archive is checked as well: its pages are published at frozen addresses like the current ones.
+const pages = pagesOf(root, versions[0]).filter(({ file }) => !isExcluded(file))
+
+const published = new Set(pages.map(({ version }) => version))
 
 const stubs = redirectStubs(pages)
 
+// An in-site address in a built page, in a link or in the target of a redirect stub, without the site's own prefix.
+const { origin, pathname } = new URL(SITE)
+const ADDRESS = new RegExp(
+	`(?:href="|url=)(?:${RegExp.escape(origin)})?${RegExp.escape(pathname.slice(0, -1))}(?:/([^"#?]*))?(?=["#?])`, 'g'
+)
+
+// The two places that lead to another version on purpose: the version menu, and the banner of a prerelease.
+const ACROSS_VERSIONS = /<div class="(?:[^"]*VPVersionSwitcher[\s\S]*?<\/ul>|preview-banner[\s\S]*?<\/div>)/g
+
+// Shared by every version and served from the site root: the icon, and what the build puts in assets/.
+const isFile = (path) => /\.(?!html$)[a-z0-9]+$/i.test(path)
+
+// Why a page of `version` must not name this address, or undefined when it may.
+const wrongAddress = (path, version) => {
+	if (isFile(path)) return undefined
+
+	const [segment] = path.split('/')
+	if (segment !== version) return published.has(segment) ? 'another version' : 'no version'
+
+	return existsSync(join(dist, path, 'index.html')) || existsSync(join(dist, `${path}.html`)) ? undefined : 'no such page in the build'
+}
+
 const broken = []
 const atStub = []
+const misled = []
 let checked = 0
 
-for (const { file, address: base } of pages) {
+for (const { file, version, address: base } of pages) {
 
 	const text = readFileSync(file, 'utf8')
-	const resolve = (target) => target.startsWith('/') ? target : posix.normalize(base + target)
+
+	// A root-absolute link stays in the version of its page unless it names one, which is how the site is built.
+	const resolve = (target) => {
+		if (!target.startsWith('/')) return posix.normalize(base + target)
+		return published.has(target.split('/')[1]) ? target : `/${version}${target}`
+	}
 
 	// Markdown links carrying a fragment. Bare `#anchor` means this page.
 	for (const [, href] of text.matchAll(/\]\(([^)\s]*#[^)\s]+)\)/g)) {
@@ -88,6 +121,14 @@ for (const { file, address: base } of pages) {
 
 	}
 
+	const html = join(dist, base, 'index.html')
+	const own = existsSync(html) ? readFileSync(html, 'utf8').replace(ACROSS_VERSIONS, '') : ''
+
+	for (const [, path = ''] of own.matchAll(ADDRESS)) {
+		const reason = wrongAddress(path, version)
+		if (reason) misled.push(`${relative(root, file)} -> /${path}   (${reason})`)
+	}
+
 }
 
 failOn([
@@ -101,7 +142,15 @@ failOn([
 		lines: atStub,
 		advice: 'A stub exists so an address already published in a package README keeps answering. Link at the\n' +
 			'page that holds the content -- the stub is noindex, out of site search, and shows an interstitial.'
+	},
+	{
+		title: 'These built pages link out of their own version, or to a page that is not there:',
+		lines: [...new Set(misled)],
+		advice: 'Write the link root-relative and without a version (`/guide/`): it gets the version of its page when the\n' +
+			'site is built. A page that is not there and no text links is in the navigation.'
 	}
 ])
 
-console.log(`All ${checked} anchor links resolve to a heading, and none of them lands on a redirect stub.`)
+console.log(
+	`All ${checked} anchor links resolve to a heading, no link lands on a redirect stub, and every in-site link stays in its version.`
+)
