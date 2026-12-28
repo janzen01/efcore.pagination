@@ -225,7 +225,11 @@ internal static class PaginateExpressionUtils {
 	public static long Offset(int page, int limit) { return (long)(page - 1) * limit; }
 
 	/// <summary>One sort in wire form, the opposite of <see cref="ParseSort" />.</summary>
-	public static string FormatSort(string field, PaginateSortDirection direction) { return $"{field}:{(direction == PaginateSortDirection.Desc ? "DESC" : "ASC")}"; }
+	public static string FormatSort(string field, PaginateSortDirection direction) { return $"{field}:{FormatDirection(direction)}"; }
+
+	// Apart from FormatSort because the released Janzen.Pagination.AspNetCore calls it, and that package accepts any
+	// newer version of this one.
+	public static string FormatDirection(PaginateSortDirection direction) { return direction == PaginateSortDirection.Desc ? "DESC" : "ASC"; }
 
 	public static PaginateSort ParseSort(string value) {
 

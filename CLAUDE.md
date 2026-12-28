@@ -1058,4 +1058,10 @@ way), and `PaginateExpressionUtils.EscapeLikePattern`'s `[` (only SQL Server rea
    A **deliberate** break is recorded, not silenced by hand —
    `dotnet pack -p:ApiCompatGenerateSuppressionFile=true` writes the project's `CompatibilitySuppressions.xml`,
    and that file then reads as the release's breaking-change inventory.
+   **An internal that an add-on package calls is frozen within a line like a public member.** The three add-ons use
+   the core's internals and accept any newer core, so a consumer may run a released add-on on a newer core: a
+   renamed, removed or re-signed internal then fails at run time with a `MissingMethodException`. Build, tests and
+   `pack` are all green about it, since here everything compiles together. Look for a use in
+   `Janzen.Pagination.AspNetCore`, `.PostgreSql` and `.NodaTime` first, in the released version, and keep the old
+   member when there is one.
 4. `graphify update .` to refresh the graph.

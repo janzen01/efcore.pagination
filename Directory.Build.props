@@ -38,8 +38,8 @@
         <!-- Trim/AOT analysis. Every public member that reaches the reflective surface carries
              [RequiresUnreferencedCode] and [RequiresDynamicCode], and until these were set nothing checked that
              the set was complete: a new reflective public entry point compiled clean, so silence meant "declared
-             unsafe" on the annotated members and "never analyzed" on the rest, indistinguishably. With the analyzers on, an unannotated reflective path is a build error
-             like any other warning here.
+             unsafe" on the annotated members and "never analyzed" on the rest, indistinguishably. With the
+             analyzers on, an unannotated reflective path is a build error like any other warning here.
              NOT IsTrimmable / IsAotCompatible: those write assembly metadata claiming the package IS
              trim-compatible, which this library is not and does not claim. These three only produce diagnostics -
              no shipped metadata, no package change.
@@ -107,9 +107,10 @@
         <PackageValidationBaselineVersion>11.0.0</PackageValidationBaselineVersion>
         <!-- Attribute changes are invisible to the other guard: the PublicAPI.*.txt grammar records
              accessibility, signature, default values and nullability, and has no slot for an attribute
-             at all. [RequiresUnreferencedCode] and [RequiresDynamicCode] are part of the contract, so losing a pair in a refactor would ship a package that stops warning a
-             trimming consumer, and adding an [Obsolete] would break one on upgrade with nothing in the
-             repository having recorded it. ApiCompat can express both; it is simply opt-in. -->
+             at all. [RequiresUnreferencedCode] and [RequiresDynamicCode] are part of the contract, so
+             losing a pair in a refactor would ship a package that stops warning a trimming consumer, and
+             adding an [Obsolete] would break one on upgrade with nothing in the repository having recorded
+             it. ApiCompat can express both; it is simply opt-in. -->
         <ApiCompatEnableRuleAttributesMustMatch>true</ApiCompatEnableRuleAttributesMustMatch>
     </PropertyGroup>
 

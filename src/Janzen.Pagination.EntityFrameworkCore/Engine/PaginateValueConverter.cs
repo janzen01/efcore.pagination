@@ -270,7 +270,8 @@ internal static class PaginateValueConverter {
 
 	/// <summary>
 	///     The rejection of one value: the text the caller sent, bounded by <see cref="PaginateInputGuard.Echo" />,
-	///     then <paramref name="clause" />, which says what is wrong with it. Every message about a value is built here.
+	///     then <paramref name="clause" />, which says what is wrong with it. Every message that quotes the value this
+	///     way is built here.
 	/// </summary>
 	internal static PaginateQueryException Invalid(string value, string clause, Exception? cause = null) {
 		return new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' {clause}.", cause!) { Code = PaginateQueryError.ValueInvalid };
