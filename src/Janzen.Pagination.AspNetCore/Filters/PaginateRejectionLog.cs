@@ -73,7 +73,7 @@ internal static partial class PaginateRejectionLog {
 	[LoggerMessage(EventId = 1, EventName = "QueryRejected", Level = LogLevel.Debug, Message = "Pagination query rejected with 400: {Code}.")]
 	private static partial void QueryRejected(ILogger logger, PaginateQueryError code, Exception exception);
 
-	[LoggerMessage(EventId = 2, EventName = "ValueTypeNotSupported", Level = LogLevel.Warning, Message = "{Reason} The field is declared filterable, but nothing can parse its type.")]
+	[LoggerMessage(EventId = 2, EventName = "ValueTypeNotSupported", Level = LogLevel.Warning, Message = "{Reason} The field is declared filterable, but no registered or built-in parser accepts the type this operator needs.")]
 	private static partial void ValueTypeNotSupported(ILogger logger, string reason);
 
 }

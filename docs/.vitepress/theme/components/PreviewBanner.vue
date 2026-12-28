@@ -1,29 +1,20 @@
 <script setup lang="ts">
-// Shown at the site root while the newest release is a prerelease. The root is the newest release of any line,
-// so during a new major's preview a reader arriving from a bare URL -- or from an older package whose project
-// link still names the root -- would otherwise take preview documentation for the release they installed.
-// The newer packages point at their own versioned copy and never land here by accident.
+// Shown in the current line while its release is a prerelease. The site root and every address without a version open
+// the newest release of any line, so during a new major's preview a reader arriving from a bare URL -- or from an older
+// package whose project link still names the root -- would otherwise take preview documentation for the release they
+// installed. The newer packages point at their own versioned copy and never land here by accident.
 //
-// Only in the root locale: every archived version inherits the top-level themeConfig, and a banner there would
-// call a stable line's own pages a preview. The data is `themeConfig.release`, derived in config.mts.
-//
-// Rendered only after mount, for the reason VersionSwitcher.vue spells out: `localeIndex` does not line up
-// between the server render and the client's first one, and a mismatch makes Vue re-create the page below it.
-import { computed, onMounted, ref } from 'vue'
+// Only in the current line: a banner on an older one would call a stable line's own pages a preview. The data is
+// `themeConfig.release`, derived in config.mts.
+import { computed } from 'vue'
 import { useData, withBase } from 'vitepress'
+import { useVersion } from '@viteplus/versions/version'
 
-const { site, theme } = useData()
-const mounted = ref(false)
-
-onMounted(() => {
-    mounted.value = true
-})
+const { theme } = useData()
+const { isLatest } = useVersion()
 
 const release = computed(() => theme.value.release)
-
-const visible = computed(() =>
-    mounted.value && site.value.localeIndex === 'root' && release.value?.prerelease && release.value?.stable !== undefined
-)
+const visible = computed(() => isLatest.value && release.value?.prerelease && release.value?.stable !== undefined)
 </script>
 
 <template>

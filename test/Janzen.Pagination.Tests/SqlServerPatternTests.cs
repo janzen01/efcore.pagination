@@ -57,7 +57,7 @@ public sealed class SqlServerPatternTests {
 	public void A_type_mapping_source_derived_from_the_providers_own_is_recognized() {
 		using var context = new TestDbContext(new DbContextOptionsBuilder<TestDbContext>().UseSqlite().ReplaceService<IRelationalTypeMappingSource, OwnTypeMappingSource>().Options);
 
-		Assert.True(PaginateQueryableExtensions.MayBeSqlServer(context.Products.AsQueryable().Expression));
+		Assert.True(PaginateQueryableExtensions.MayBe("SqlServer", context.Products.AsQueryable().Expression));
 	}
 
 	/// <summary>Raw SQL that returns a scalar has no entity type behind it, so nothing in the query names its provider.</summary>
@@ -65,9 +65,9 @@ public sealed class SqlServerPatternTests {
 	public void A_query_whose_provider_cannot_be_told_counts_as_sql_server() {
 		using var context = CreateContext(false);
 
-		Assert.True(PaginateQueryableExtensions.MayBeSqlServer(context.Database.SqlQuery<string>($"SELECT 'a' AS Value").Expression));
-		Assert.False(PaginateQueryableExtensions.MayBeSqlServer(context.Database.SqlQuery<UnmappedRow>($"SELECT 1 AS Id, 'a' AS Name").Expression));
-		Assert.False(PaginateQueryableExtensions.MayBeSqlServer(context.Products.AsQueryable().Expression));
+		Assert.True(PaginateQueryableExtensions.MayBe("SqlServer", context.Database.SqlQuery<string>($"SELECT 'a' AS Value").Expression));
+		Assert.False(PaginateQueryableExtensions.MayBe("SqlServer", context.Database.SqlQuery<UnmappedRow>($"SELECT 1 AS Id, 'a' AS Name").Expression));
+		Assert.False(PaginateQueryableExtensions.MayBe("SqlServer", context.Products.AsQueryable().Expression));
 	}
 
 	[Fact]

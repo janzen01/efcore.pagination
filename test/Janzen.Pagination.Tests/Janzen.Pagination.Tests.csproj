@@ -39,6 +39,8 @@
     </ItemGroup>
 
     <ItemGroup>
+        <!-- An EF Core provider with no relational column behind it, which the engine gives another form of a value. -->
+        <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory"/>
         <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite"/>
         <!-- Load-bearing despite the MTP runner: dropping it fails the build with "xUnit.net v3 test projects
              must be executable", because it is what makes this project an Exe. Measured, not assumed. -->

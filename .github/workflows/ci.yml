@@ -126,7 +126,7 @@ jobs:
         run: |
           set -u
           status=0
-          for pkg in Microsoft.EntityFrameworkCore Microsoft.EntityFrameworkCore.Relational Microsoft.EntityFrameworkCore.Sqlite; do
+          for pkg in Microsoft.EntityFrameworkCore Microsoft.EntityFrameworkCore.Relational Microsoft.EntityFrameworkCore.InMemory Microsoft.EntityFrameworkCore.Sqlite; do
             v=$(grep -oP "Include=\"$pkg\" Version=\"\K[^\"]+" Directory.Packages.props || true)
             case "$v" in
               \[*,*.0.0\)) echo "$pkg $v" ;;
