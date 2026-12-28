@@ -27,6 +27,7 @@ docs/.vitepress/dist/
 **/.idea/**/shelf/
 **/.idea/**/httpRequests/
 **/.idea/**/dataSources/
+**/.idea/**/dataSources.xml
 **/.idea/**/dataSources.local.xml
 **/.idea/**/contentModel.xml
 **/.idea/**/projectSettingsUpdater.xml
@@ -42,10 +43,16 @@ docs/.vitepress/dist/
 **/settings.local.json
 secrets.json
 .env
+.env.*
 *.snk
 *.pfx
+*.p12
 *.pem
 *.key
+id_rsa
+id_ed25519
+# Root only: docs/.npmrc is part of the site and holds no credential.
+/.npmrc
 
 # Codex hooks
 **/.codex/hooks.json
@@ -58,6 +65,8 @@ secrets.json
 [Oo]bj/
 [Ll]og/
 [Ll]ogs/
+# A binary build log can hold environment variables of the machine that wrote it.
+*.binlog
 
 # Visual Studio / Rider / VS Code
 .vs/

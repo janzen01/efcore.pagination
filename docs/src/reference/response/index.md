@@ -231,6 +231,13 @@ filtered parameter list. The library carries everything by design: the binder ig
 recognize precisely because they are yours, and dropping them from navigation links would lose them.
 :::
 
+::: warning A credential in the query string is repeated too
+An API key or a token sent as `?access_token=…` is one of those parameters, so it comes back in the response
+body and, if you write it, in the `Link` header, where a cache, a log, or whoever is handed the response can
+read it. Send credentials in a request header. Where a client cannot, build the context from a parameter list
+without them.
+:::
+
 ## Paging without links: `WithPage`
 
 `PaginateQuery.WithPage(n)` returns the same request pointed at another page, carrying limit, sort, search
