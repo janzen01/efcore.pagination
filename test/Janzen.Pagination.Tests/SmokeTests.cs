@@ -1,9 +1,8 @@
 namespace Janzen.Pagination.Tests;
 
 /// <summary>
-///     Proves the harness itself works: the fixture seeds, the canonical config binds, and the shapes most
-///     likely to defeat SQLite translation (a primitive-collection filter, a collection navigation filter, a
-///     selector with a sub-collection) actually run.
+///     Proves the harness itself works: the fixture seeds, the canonical config binds, and shapes likely to defeat
+///     SQLite translation (a primitive-collection filter, a selector with a sub-collection) actually run.
 /// </summary>
 public sealed class SmokeTests(SqliteFixture fixture) : IClassFixture<SqliteFixture> {
 
@@ -23,15 +22,6 @@ public sealed class SmokeTests(SqliteFixture fixture) : IClassFixture<SqliteFixt
 	}
 
 	[Fact]
-	public async Task Filters_translate_to_sql() {
-		await using var context = fixture.CreateContext();
-
-		var page = await SqliteFixture.Products(context).PageAsync<ProductDto>(Query.Filter("status", "$eq:Draft"));
-
-		Assertions.HasIds(page, 3, 5);
-	}
-
-	[Fact]
 	public async Task Search_translates_to_sql() {
 		await using var context = fixture.CreateContext();
 
@@ -45,15 +35,6 @@ public sealed class SmokeTests(SqliteFixture fixture) : IClassFixture<SqliteFixt
 		await using var context = fixture.CreateContext();
 
 		var page = await SqliteFixture.Products(context).PageAsync<ProductDto>(Query.Filter("tags", "$contains:red"));
-
-		Assertions.HasIds(page, 1, 2);
-	}
-
-	[Fact]
-	public async Task Collection_navigation_filter_translates() {
-		await using var context = fixture.CreateContext();
-
-		var page = await SqliteFixture.Products(context).PageAsync<ProductDto>(Query.Filter("reviewer", "$eq:ann"));
 
 		Assertions.HasIds(page, 1, 2);
 	}

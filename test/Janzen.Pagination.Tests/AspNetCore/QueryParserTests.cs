@@ -129,11 +129,6 @@ public sealed class QueryParserTests {
 		Assert.Equal("Query parameter 'page' must be a positive integer.", await Rejects(Parse(queryString)));
 	}
 
-	[Fact]
-	public async Task An_unparseable_limit_is_carried_to_execution_as_a_400() {
-		Assert.Equal("Query parameter 'limit' must be a positive integer.", await Rejects(Parse("?limit=abc")));
-	}
-
 	[Theory]
 	[InlineData("?page=")]
 	[InlineData("?page=%20")]
@@ -160,6 +155,8 @@ public sealed class QueryParserTests {
 	[InlineData("?limit=abc")]
 	[InlineData("?limit=1.0")]
 	public async Task Every_other_malformed_limit_is_still_refused(string queryString) {
+		// -1 is carved out of limit by matching the literal, not by loosening the number styles: AllowLeadingSign
+		// would also have started accepting "+5" on limit while page went on rejecting it.
 		Assert.Equal("Query parameter 'limit' must be a positive integer.", await Rejects(Parse(queryString)));
 	}
 
@@ -187,14 +184,6 @@ public sealed class QueryParserTests {
 
 		Assert.Equal(8, page.Items.Count);
 
-	}
-
-	[Fact]
-	public async Task Limit_and_page_still_reject_the_same_forms() {
-		// -1 is carved out of limit by matching the literal, not by loosening the number styles: AllowLeadingSign
-		// would also have started accepting "+5" on limit while page went on rejecting it.
-		Assert.Equal("Query parameter 'limit' must be a positive integer.", await Rejects(Parse("?limit=%2B5")));
-		Assert.Equal("Query parameter 'page' must be a positive integer.", await Rejects(Parse("?page=%2B5")));
 	}
 
 	[Fact]

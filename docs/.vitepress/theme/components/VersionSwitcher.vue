@@ -194,14 +194,6 @@ function toggle(): void {
     padding: 8px;
 }
 
-.title {
-    padding: 0 24px 0 12px;
-    line-height: 32px;
-    font-size: 14px;
-    font-weight: 700;
-    color: var(--vp-c-text-1);
-}
-
 .VPScreenVersionSwitcher {
     border-bottom: 1px solid var(--vp-c-divider);
     height: 48px;
@@ -254,14 +246,5 @@ function toggle(): void {
 
 .button-icon {
     transition: transform 0.25s;
-}
-
-.group:first-child {
-    padding-top: 0;
-}
-
-.group + .group,
-.group + .item {
-    padding-top: 4px;
 }
 </style>

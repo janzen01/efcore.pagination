@@ -23,6 +23,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { BASE, SITE, filesIn } from './site.mjs'
 import { configuredSrcExclude } from './src-exclude.mjs'
 
 const docs = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -66,14 +67,12 @@ const SECTIONS = 'guide|integrations|recipes|reference'
 // the site root for every version.
 const SHARED_ASSETS = new Set(['/icon.svg'])
 
-const SITE = 'https://janzen01.github.io/efcore.pagination/'
-
 const SECTION_PATH = new RegExp(`^/(?:${SECTIONS})/`)
 
 // `matchAll` works on an internal clone and `replace` resets `lastIndex`, so a `g`-flagged pattern is safe to
 // share. The segment-dependent ones are built once per version rather than once per page: `versioned` and
 // `leaked` are called for every file, and recompiling three fixed patterns 78 times a run bought nothing.
-const SITE_URL = new RegExp(`${SITE.replace(/[.]/g, '\\.')}\\S*`, 'g')
+const SITE_URL = new RegExp(`${RegExp.escape(SITE)}\\S*`, 'g')
 
 const patterns = new Map()
 
@@ -127,12 +126,9 @@ export const versioned = (text, segment) => text
 	// The home layout carries its links in front matter instead, as `link:` under hero actions and features.
 	.replace(patternsFor(segment).frontMatterLink, `$1/${segment}$2`)
 	// The four redirect stubs meta-refresh to an absolute target, `base` included.
-	.replace(/url=\/efcore\.pagination\//g, `url=/efcore.pagination/${segment}/`)
+	.replaceAll(`url=${BASE}`, `url=${BASE}${segment}/`)
 
 const git = (args, options) => execFileSync('git', args, { cwd: root, maxBuffer: 1 << 28, ...options })
-
-const walk = (dir) => readdirSync(dir, { withFileTypes: true })
-	.flatMap((entry) => entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)])
 
 /**
  * Splits a `git cat-file --batch` stream into one buffer per requested object. Each answer is
@@ -191,6 +187,8 @@ export const parseBatchStream = (stream, entries) => {
 	return contents
 }
 
+const FETCH_TAGS = 'Fetch them with `git fetch --tags`, or in a workflow give actions/checkout `fetch-depth: 0`.'
+
 // One `git ls-tree` and one `git cat-file --batch`, rather than a `git show` per file. `-z` keeps git from
 // quoting a path it considers unusual, which would otherwise be sliced apart as if it were a plain name.
 export const blobsAt = (ref) => {
@@ -203,8 +201,7 @@ export const blobsAt = (ref) => {
 		listing = git(['ls-tree', '-r', '-z', ref, '--', 'docs/src']).toString('utf8')
 	} catch (error) {
 		throw new Error(`git could not read ${ref} -- a shallow clone has no tags, and this needs them. ` +
-			'Fetch them with `git fetch --tags`, or in a workflow give actions/checkout `fetch-depth: 0`.\n\n' +
-			error.message)
+			`${FETCH_TAGS}\n\n${error.message}`)
 	}
 
 	const entries = listing
@@ -238,7 +235,9 @@ const refOf = ({ ref, line }) => {
 	if (line === undefined) return ref
 
 	const found = newestOf(tagsOf(line))
-	if (found === undefined) throw new Error(`no tag starts with ${line} -- a shallow clone has no tags, and this needs them`)
+	if (found === undefined) {
+		throw new Error(`no tag starts with ${line} -- a shallow clone has no tags, and this needs them. ${FETCH_TAGS}`)
+	}
 
 	return found
 }
@@ -256,7 +255,7 @@ const contentsOf = (ref) => {
 		.filter(Boolean)
 		.map((path) => path.slice('docs/src/'.length)))
 
-	return walk(src)
+	return filesIn(src)
 		.map((file) => [relative(src, file).replaceAll('\\', '/'), file])
 		.filter(([path]) => tracked.has(path))
 		.map(([path, file]) => [path, readFileSync(file)])

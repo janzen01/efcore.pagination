@@ -30,6 +30,8 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, dirname, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { BASE, SITE, failOn, idsOf } from './site.mjs'
+
 // The argument is there for scripts/verify.test.mjs, which points this at a fixture.
 const docs = process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..')
 const root = join(docs, '..')
@@ -131,8 +133,7 @@ const frozenFragments = [
 // READMEs currently point at is what the NEXT release freezes, so it has to exist before that release, not
 // after someone reports a dead link from nuget.org. Reading them turns "remember to add a path here" into a
 // check -- the same reason scripts/verify-anchors.mjs exists.
-const SITE = 'https://janzen01.github.io/efcore.pagination/'
-
+//
 // Directory.Build.props carries <PackageProjectUrl>, the "Project website" link nuget.org shows beside every
 // package version -- frozen exactly like a README link, and read the same way.
 const readmes = [
@@ -144,6 +145,14 @@ const readmes = [
 ]
 
 const LANDING = 'README.md'
+
+// The slash SITE ends with is optional here, so the bare site root is read too. The excluded characters are the ones
+// markdown wraps a bare URL in -- <autolink>, *emphasis*, `code span` -- none of which can occur in a site URL, and all
+// of which the address would otherwise swallow. That over-capture was harmless while the outcome was a silent skip; it
+// fails the build now, so a correct link written in any of those forms would redden a required check with a message
+// naming a fix that cannot work. A trailing sentence mark is stripped after the match instead, because a period can
+// legitimately sit inside a path.
+const SITE_LINK = new RegExp(`${RegExp.escape(SITE)}?([^)\\s"'<>*\`]*)`, 'g')
 
 const advertised = new Map()
 const malformed = []
@@ -158,13 +167,7 @@ const fragments = new Map(frozenFragments.map(([page, anchor, release]) => [
 for (const readme of readmes.filter(existsSync)) {
 	const source = relative(root, readme).replaceAll('\\', '/')
 
-	// The slash after the project name is optional so the bare site root is read too. The excluded characters are
-	// the ones markdown wraps a bare URL in -- <autolink>, *emphasis*, `code span` -- none of which can occur in a
-	// site URL, and all of which the address would otherwise swallow. That over-capture was harmless while the
-	// outcome was a silent skip; it fails the build now, so a correct link written in any of those forms would
-	// redden a required check with a message naming a fix that cannot work. A trailing sentence mark is stripped
-	// after the match instead, because a period can legitimately sit inside a path.
-	for (const [, match] of readFileSync(readme, 'utf8').matchAll(/https:\/\/janzen01\.github\.io\/efcore\.pagination\/?([^)\s"'<>*`]*)/g)) {
+	for (const [, match] of readFileSync(readme, 'utf8').matchAll(SITE_LINK)) {
 		const url = match.replace(/[.,;:!?]+$/, '')
 		const [path, anchor] = url.split('#')
 
@@ -191,33 +194,13 @@ for (const readme of readmes.filter(existsSync)) {
 	}
 }
 
-if (malformed.length > 0) {
-	console.error('\nThese README links are not page addresses, so nothing can freeze them:\n')
-	for (const { source, url } of malformed) {
-		console.error(`  ${SITE}${url}   (${source})`)
-	}
-	console.error('\nA page is authored as <name>/index.md and published at <name>/, so every site URL a README\n' +
-		'advertises has to end with a slash -- add one, or drop the link.\n')
-	process.exit(1)
-}
-
 const required = new Map(frozen.map(([path, release]) => [path, `released in ${release}`]))
 for (const [path, source] of advertised) if (!required.has(path)) required.set(path, source)
 
-const missing = [...required].filter(([path]) => !existsSync(join(dist, path)))
+const missing = new Map([...required].filter(([path]) => !existsSync(join(dist, path))))
 
-if (missing.length > 0) {
-	console.error('\nThese URLs are published in a package README and are missing from the build:\n')
-	for (const [path, source] of missing) {
-		console.error(`  ${SITE}${path.replace(/index\.html$/, '')}   (${source})`)
-	}
-	console.error('\nEach page must be authored as <name>/index.md so it builds to <name>/index.html.\n')
-	process.exit(1)
-}
-
-// Every page above exists, so reading them is safe from here.
-const pageOf = (page) => readFileSync(join(dist, page), 'utf8')
-const idsOf = (page) => new Set([...pageOf(page).matchAll(/id="([^"]+)"/g)].map((match) => match[1]))
+// The checks below read the page, and a missing one is reported once, as missing.
+const built = (page) => !missing.has(page)
 
 // A stub answering at a frozen address is only half the promise: it exists, and it sends the reader somewhere.
 // Nothing checked the second half. `ignoreDeadLinks` walks markdown links while the refresh target lives in
@@ -225,34 +208,39 @@ const idsOf = (page) => new Set([...pageOf(page).matchAll(/id="([^"]+)"/g)].map(
 // stub also happens to repeat its target as an ordinary markdown link in its body, which is the only reason a
 // move of the target is caught at all -- an accidental guarantee, and one an editor removes by deciding the
 // body should not duplicate what the redirect already does. Read the emitted meta instead.
-const base = '/efcore.pagination/'
-
 const stranded = [...required.keys()]
-	.map((page) => ({ page, target: pageOf(page).match(/http-equiv="refresh"[^>]*content="[^"]*url=([^"]+)"/i)?.[1] }))
+	.filter(built)
+	.map((page) => ({ page, target: readFileSync(join(dist, page), 'utf8').match(/http-equiv="refresh"[^>]*content="[^"]*url=([^"]+)"/i)?.[1] }))
 	.filter(({ target }) => target !== undefined)
 	.filter(({ target }) => !target.endsWith('/')
-		|| !existsSync(join(dist, `${target.startsWith(base) ? target.slice(base.length) : target}index.html`)))
+		|| !existsSync(join(dist, `${target.startsWith(BASE) ? target.slice(BASE.length) : target}index.html`)))
 
-if (stranded.length > 0) {
-	console.error('\nThese redirect stubs send the reader at a path the build did not publish:\n')
-	for (const { page, target } of stranded) {
-		console.error(`  ${page.replace(/index\.html$/, '')}   ->   ${target}`)
+const dangling = [...fragments.values()].filter(({ page, anchor }) => built(page) && !idsOf(join(dist, page))?.has(anchor))
+
+failOn([
+	{
+		title: 'These README links are not page addresses, so nothing can freeze them:',
+		lines: malformed.map(({ source, url }) => `${SITE}${url}   (${source})`),
+		advice: 'A page is authored as <name>/index.md and published at <name>/, so every site URL a README\n' +
+			'advertises has to end with a slash -- add one, or drop the link.'
+	},
+	{
+		title: 'These URLs are published in a package README and are missing from the build:',
+		lines: [...missing].map(([path, source]) => `${SITE}${path.replace(/index\.html$/, '')}   (${source})`),
+		advice: 'Each page must be authored as <name>/index.md so it builds to <name>/index.html.'
+	},
+	{
+		title: 'These redirect stubs send the reader at a path the build did not publish:',
+		lines: stranded.map(({ page, target }) => `${page.replace(/index\.html$/, '')}   ->   ${target}`),
+		advice: 'A stub exists so an address already inside a released package keeps answering. Point it at a\n' +
+			'page that is built, ending in a slash -- otherwise a frozen URL resolves to a 404 with a green build.'
+	},
+	{
+		title: 'These README links name a heading the build did not emit:',
+		lines: dangling.map(({ url, source }) => `${SITE}${url}   (${source})`),
+		advice: 'Read the id out of .dist -- VitePress slugify is not GitHub slugify.'
 	}
-	console.error('\nA stub exists so an address already inside a released package keeps answering. Point it at a\n' +
-		'page that is built, ending in a slash -- otherwise a frozen URL resolves to a 404 with a green build.\n')
-	process.exit(1)
-}
-
-const dangling = [...fragments.values()].filter(({ page, anchor }) => !idsOf(page).has(anchor))
-
-if (dangling.length > 0) {
-	console.error('\nThese README links name a heading the build did not emit:\n')
-	for (const { url, source } of dangling) {
-		console.error(`  ${SITE}${url}   (${source})`)
-	}
-	console.error('\nRead the id out of .dist -- VitePress slugify is not GitHub slugify.\n')
-	process.exit(1)
-}
+])
 
 console.log(
 	`All ${required.size} advertised URLs are present in the build (${frozen.length} frozen by a release), ` +

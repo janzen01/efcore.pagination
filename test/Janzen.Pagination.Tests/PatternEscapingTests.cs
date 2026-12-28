@@ -1,8 +1,6 @@
 using Janzen.Pagination.EntityFrameworkCore.Engine;
 
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Janzen.Pagination.Tests;
 
@@ -11,32 +9,8 @@ namespace Janzen.Pagination.Tests;
 ///     observable without such a row: a broken escape chain emits a pattern that still matches none of the
 ///     eight, so every existing escaping assertion stays green while the escaping itself is inverted.
 /// </summary>
-public sealed class BackslashFixture : IAsyncLifetime {
-
-	private SqliteConnection _connection = null!;
-	private DbContextOptions<TestDbContext> _options = null!;
-
-	public async ValueTask InitializeAsync() {
-
-		_connection = new SqliteConnection("Filename=:memory:");
-		await _connection.OpenAsync();
-
-		_options = new DbContextOptionsBuilder<TestDbContext>()
-			.UseSqlite(_connection)
-			.ConfigureWarnings(w => w.Ignore(SqliteEventId.CompositeKeyWithValueGeneration))
-			.Options;
-
-		await using var context = CreateContext();
-		await context.Database.EnsureCreatedAsync();
-		context.Products.AddRange(PatternEscapingTests.Rows());
-		await context.SaveChangesAsync();
-
-	}
-
-	public TestDbContext CreateContext() { return new TestDbContext(_options); }
-
-	public async ValueTask DisposeAsync() { await _connection.DisposeAsync(); }
-
+public sealed class BackslashFixture : SqliteFixture {
+	protected override List<Product> Rows => PatternEscapingTests.Rows();
 }
 
 /// <summary>
@@ -47,15 +21,8 @@ public sealed class BackslashFixture : IAsyncLifetime {
 ///     <para>
 ///         The escape character has to be replaced <b>first</b>. Escape the wildcard before it and the emitted
 ///         pattern carries a literal backslash followed by a <i>live</i> wildcard — the caller's wildcard handed
-///         back. Each mutation was measured against this branch, and they do not behave alike:
-///         moving <c>_</c> ahead of the escape replacement reddens <b>1 of 420</b> — the assertion below, and
-///         nothing else, so that reorder is the shipped suite's true blind spot; deleting the escape replacement
-///         reddens <b>4</b>, all of them new here; and moving <c>[</c> ahead reddens <b>2</b>, one of which is the
-///         pre-existing <c>FilterOperatorTests.Bracket_in_the_value_is_escaped</c>, so that one is <i>not</i> a
-///         blind spot at all. A full reversal is caught by two pre-existing tests —
-///         <c>Bracket_in_the_value_is_escaped</c> asserts the helper's output directly and
-///         <c>Underscore_in_the_value_is_escaped</c> ends in a positive <c>HasIds</c>. The narrow reorder, not the
-///         wholesale one, is what this class exists to catch, and the row it seeds is what makes it visible.
+///         back. That reorder, and a dropped escape replacement, are what this class exists to catch, with a row
+///         that carries the escape character itself.
 ///     </para>
 /// </summary>
 public sealed class PatternEscapingTests(BackslashFixture fixture) : IClassFixture<BackslashFixture> {
@@ -110,7 +77,7 @@ public sealed class PatternEscapingTests(BackslashFixture fixture) : IClassFixtu
 	public async Task A_percent_in_the_value_cannot_reach_the_backslash_row() {
 		// Escape the wildcard before the escape character and the pattern becomes a literal 'a', a literal
 		// backslash, a live wildcard and 'c' — which matches this row. Against the eight shared rows it matches
-		// nothing, which is why the pre-existing assertion cannot see the difference.
+		// nothing, which is why an assertion over those cannot see the difference.
 		Assert.Empty(await InMemory(Query.Filter("name", "$ilike:a%c")));
 		Assert.Empty(await Sqlite(Query.Filter("name", "$ilike:a%c")));
 	}

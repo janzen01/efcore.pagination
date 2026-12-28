@@ -118,16 +118,18 @@ public static class PaginateQueryableExtensions {
 	}
 
 	/// <summary>
-	///     Applies the search term and reports through <paramref name="searchFields" /> which searchable fields it
-	///     actually ran over — the request's <c>searchBy</c>, or every configured field when it was omitted. That
-	///     resolution is the half a client cannot perform, so it is what <c>meta.searchBy</c> carries; empty when no
-	///     search ran, or when the config sets <c>IgnoreSearchByInQueryParam()</c>.
+	///     Applies <paramref name="search" />, the trimmed term or <see langword="null" /> for none, and reports
+	///     through <paramref name="searchFields" /> which searchable fields it actually ran over — the request's
+	///     <c>searchBy</c>, or every configured field when it was omitted. That resolution is the half a client
+	///     cannot perform, so it is what <c>meta.searchBy</c> carries; empty when no search ran, or when the config
+	///     sets <c>IgnoreSearchByInQueryParam()</c>.
 	/// </summary>
 	[RequiresUnreferencedCode(AotIncompatibleMessage)]
 	[RequiresDynamicCode(AotIncompatibleMessage)]
 	private static IQueryable<TEntity> ApplySearch<TEntity>(
 		IQueryable<TEntity> query,
 		PaginateQuery request,
+		string? search,
 		PaginateConfig<TEntity> config,
 		PaginateExpressionContext context,
 		out IReadOnlyList<string> searchFields
@@ -135,17 +137,13 @@ public static class PaginateQueryableExtensions {
 
 		searchFields = [];
 
-		if (string.IsNullOrWhiteSpace(request.Search)) {
+		if (search is null) {
 			// No search runs, but a supplied searchBy is still validated: an unknown or repeated field is a client bug
 			// either way, and silently ignoring it here is what makes "search does nothing" hard to diagnose.
 			if (request.SearchBy.Count > 0) ResolveSearchFields(request, config);
 
 			return query;
 		}
-
-		// Trimmed before either guard, so both measure the term that is actually searched for. Without this a
-		// three-space-padded "a" satisfied a minimum of 3 and then went looking for the spaces.
-		string search = request.Search.Trim();
 
 		// The search term takes its own path to the provider — it is never converted, so PaginateFilterParser's
 		// guard cannot see it.
@@ -168,12 +166,7 @@ public static class PaginateQueryableExtensions {
 
 		var entity = Expression.Parameter(typeof(TEntity), "item");
 
-		// The pattern depends on the term alone, so it is built once and shared by every branch rather than
-		// rebuilt per field. Expression nodes are immutable, and EF already collapsed the structurally equal
-		// copies into a single parameter, so the composed command is identical either way.
-		var pattern = context.UseDatabaseFunctions
-			? PaginateExpressionUtils.ToDatabaseParameter(Expression.Constant($"%{PaginateExpressionUtils.EscapeLikePattern(search, context.MayBeSqlServer)}%"))
-			: null;
+		var pattern = PaginateExpressionUtils.BuildLikePattern(search, false, context);
 
 		// Folded the way ApplyFilters folds rather than through a query comprehension: the two stages do the same
 		// thing and now say so, and the aggregate no longer needs a null-forgiving operator resting on a guard ten
@@ -185,13 +178,7 @@ public static class PaginateQueryableExtensions {
 			var spliced = ParameterReplaceVisitor.Replace(field.Selector.Body, field.Selector.Parameters[0], entity);
 			var valueExpression = context.InMemory ? PaginateNullSafeRewriter.Rewrite(spliced, entity) : spliced;
 
-			var notNull = Expression.NotEqual(valueExpression, Expression.Constant(null, valueExpression.Type));
-
-			Expression match = pattern is { } databasePattern
-				? context.LikeStrategy.BuildLike(valueExpression, databasePattern)
-				: PaginateExpressionUtils.BuildInMemoryStringMatchExpression(valueExpression, search, false);
-
-			Expression fieldExpression = Expression.AndAlso(notNull, match);
+			var fieldExpression = PaginateExpressionUtils.BuildStringMatch(valueExpression, search, false, pattern, context);
 
 			aggregate = aggregate is null ? fieldExpression : Expression.OrElse(aggregate, fieldExpression);
 
@@ -268,7 +255,7 @@ public static class PaginateQueryableExtensions {
 			keys.Add((field.Selector, sort.Direction == PaginateSortDirection.Desc));
 			// The configured name, not the requested spelling: field lookup is case-insensitive, so echoing the
 			// request back would report 'COLOR:DESC' for a field the rest of the contract calls 'color'.
-			tokens.Add($"{field.Name}:{PaginateExpressionUtils.FormatDirection(sort.Direction)}");
+			tokens.Add(PaginateExpressionUtils.FormatSort(field.Name, sort.Direction));
 
 		}
 
@@ -282,6 +269,12 @@ public static class PaginateQueryableExtensions {
 
 	}
 
+	// The other half of the pair, and deliberately not the negation of the method below: EnumerableQuery is what
+	// List<T>.AsQueryable() produces and the only provider whose ordering has a culture to choose and whose
+	// navigation dereferences need the null-safe rewrite. A third-party synchronous provider answers false to
+	// both and composes the plain tree — which is the one it can translate.
+	private static bool IsInMemory(IQueryProvider provider) { return provider is EnumerableQuery; }
+
 	/// <summary>
 	///     Which of the engine's two legs this queryable takes: Entity Framework Core's translated one, or the
 	///     in-memory one a plain <c>IQueryable</c> gets. A provider that is asynchronous <b>without</b> being EF
@@ -289,12 +282,6 @@ public static class PaginateQueryableExtensions {
 	///     translate — so it is refused here, with a message naming the way out, rather than left to surface as an
 	///     EF-internal complaint or a bare <c>NullReferenceException</c> further down.
 	/// </summary>
-	// The other half of the pair, and deliberately not the negation of the method below: EnumerableQuery is what
-	// List<T>.AsQueryable() produces and the only provider whose ordering has a culture to choose and whose
-	// navigation dereferences need the null-safe rewrite. A third-party synchronous provider answers false to
-	// both and composes the plain tree — which is the one it can translate.
-	private static bool IsInMemory(IQueryProvider provider) { return provider is EnumerableQuery; }
-
 	private static bool UseDatabaseFunctions(IQueryProvider provider) {
 
 		// Written out in full on purpose. EntityQueryProvider is an EF internal API and EF1001 reports a `typeof`
@@ -429,12 +416,13 @@ public static class PaginateQueryableExtensions {
 		// AddPagination callback wrote to the process-wide static -- which is how one process serves two providers.
 		var context = new PaginateExpressionContext(useDatabaseFunctions, IsInMemory(source.Provider), config.LikeStrategy ?? PaginateLikeDefaults.Strategy, config.MinSearchLength, config.MaxSearchLength, IsNonRelational(source.Expression), MayBeSqlServer(source.Expression));
 
-		var query = ApplyFilters(source, request, config, context);
-		query = ApplySearch(query, request, config, context, out var searchBy);
-
-		// A whitespace-only term runs no search, so it is reported as absent rather than echoed back as applied.
-		// The echo is trimmed for the same reason the guards are: it reports what ran.
+		// Trimmed once, for the guards, the query, and the echo alike, so all three speak of the term that is actually
+		// searched for: a three-space-padded "a" must not satisfy a minimum of 3. A whitespace-only term runs no
+		// search, so it is absent rather than echoed back as applied.
 		string? search = string.IsNullOrWhiteSpace(request.Search) ? null : request.Search.Trim();
+
+		var query = ApplyFilters(source, request, config, context);
+		query = ApplySearch(query, request, search, config, context, out var searchBy);
 
 		return (query, limit, search, searchBy);
 
@@ -481,14 +469,12 @@ public static class PaginateQueryableExtensions {
 		// the caller has bounded the read with Take(maxRows + 1) instead.
 		if (limit == PaginateQuery.UnlimitedLimit) return query;
 
-		// Long arithmetic so a very large page cannot overflow the int that Skip takes. PaginateCoreAsync never
-		// reaches the cast — its skip >= totalItems short-circuit runs first, so skip is below totalItems and
-		// therefore below int.MaxValue — but ApplyPagination has no count to guard it with.
+		// Skip takes an int. PaginateCoreAsync never needs the clamp — it issues no query for an offset past
+		// totalItems, which is an int itself — but ApplyPagination has no count to guard it with.
 		// Saturating, so a request whose page × limit exceeds int.MaxValue composes OFFSET int.MaxValue
 		// rather than the true arithmetic. Both land past the end of any real table, so the rows returned are the
 		// same; only the printed SQL differs from the request. Widen if a provider ever stores that many rows.
-		long skip = (long)(page - 1) * limit;
-		return query.Skip((int)Math.Min(skip, int.MaxValue)).Take(limit);
+		return query.Skip((int)Math.Min(PaginateExpressionUtils.Offset(page, limit), int.MaxValue)).Take(limit);
 
 	}
 
@@ -807,12 +793,9 @@ public static class PaginateQueryableExtensions {
 				totalItems = await CountAsync(query, ct).ConfigureAwait(false);
 				totalPages = totalItems == 0 ? 0 : (int)Math.Ceiling(totalItems / (double)limit);
 
-				// Use long arithmetic so a very large page cannot overflow; skip past the last row short-circuits to an empty page.
-				long skip = (long)(page - 1) * limit;
-
 				// Past the last row there is nothing to fetch, so the second query is never issued at all — the count
 				// above is the whole cost of asking for a page that does not exist.
-				items = skip >= totalItems
+				items = PaginateExpressionUtils.Offset(page, limit) >= totalItems
 					? []
 					: await project(ApplyPage(ApplySorts(query, sorts.Keys), page, limit), ct).ConfigureAwait(false);
 
@@ -836,7 +819,7 @@ public static class PaginateQueryableExtensions {
 				HasNextPage     = page < navigablePages
 			};
 
-			var links = PaginateLinkBuilder.Build(linkContext, page, totalPages, navigablePages);
+			var links = PaginateLinkBuilder.Build(linkContext, page, navigablePages);
 
 			return new PaginatedResponse<TResult>(items, meta, links);
 

@@ -100,7 +100,7 @@ public static class PaginateNodaTime {
 		var offset = OffsetDateTimePattern.ExtendedIso.Parse(value);
 		return offset.Success
 			? offset.Value.ToInstant()
-			: throw new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' is not a valid instant.", offset.Exception) { Code = PaginateQueryError.ValueInvalid };
+			: throw PaginateValueConverter.Invalid(value, "is not a valid instant", offset.Exception);
 
 	}
 
@@ -127,7 +127,7 @@ public static class PaginateNodaTime {
 		try {
 			return Duration.FromTimeSpan(PaginateValueConverter.ParseIsoDuration(duration, "is not a valid duration"));
 		} catch (Exception ex) when (ex is FormatException or OverflowException or ArgumentException) {
-			throw new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' is not a valid duration.", ex) { Code = PaginateQueryError.ValueInvalid };
+			throw PaginateValueConverter.Invalid(value, "is not a valid duration", ex);
 		}
 
 	}
@@ -136,9 +136,7 @@ public static class PaginateNodaTime {
 
 	private static T ParseNodaTime<T>(string value, IPattern<T> pattern, string displayName) where T : struct {
 		var result = pattern.Parse(value);
-		// Echo, like every other message the engine builds from caller text: this one is interpolated straight
-		// into a ProblemDetails `detail`, so an unbounded value or an embedded CR/LF reaches a log sink verbatim.
-		return result.Success ? result.Value : throw new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' is not a valid {displayName}.", result.Exception) { Code = PaginateQueryError.ValueInvalid };
+		return result.Success ? result.Value : throw PaginateValueConverter.Invalid(value, $"is not a valid {displayName}", result.Exception);
 	}
 
 	/// <summary>

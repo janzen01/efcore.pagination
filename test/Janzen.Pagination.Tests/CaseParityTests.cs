@@ -1,36 +1,10 @@
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Janzen.Pagination.Tests;
 
 /// <summary>The shared eight rows plus a non-ASCII case pair, which is the only shape the divergence is visible on.</summary>
-public sealed class AccentFixture : IAsyncLifetime {
-
-	private SqliteConnection _connection = null!;
-	private DbContextOptions<TestDbContext> _options = null!;
-
-	public async ValueTask InitializeAsync() {
-
-		_connection = new SqliteConnection("Filename=:memory:");
-		await _connection.OpenAsync();
-
-		_options = new DbContextOptionsBuilder<TestDbContext>()
-			.UseSqlite(_connection)
-			.ConfigureWarnings(w => w.Ignore(SqliteEventId.CompositeKeyWithValueGeneration))
-			.Options;
-
-		await using var context = CreateContext();
-		await context.Database.EnsureCreatedAsync();
-		context.Products.AddRange(CaseParityTests.Rows());
-		await context.SaveChangesAsync();
-
-	}
-
-	public TestDbContext CreateContext() { return new TestDbContext(_options); }
-
-	public async ValueTask DisposeAsync() { await _connection.DisposeAsync(); }
-
+public sealed class AccentFixture : SqliteFixture {
+	protected override List<Product> Rows => CaseParityTests.Rows();
 }
 
 /// <summary>
@@ -41,11 +15,10 @@ public sealed class AccentFixture : IAsyncLifetime {
 ///     agreement and never the disagreement.
 ///     <para>
 ///         The disagreement this class pins is SQLite's: its <c>LIKE</c> folds case for ASCII only, so
-///         <c>Ä</c> and <c>ä</c> are different characters to it and the same character in memory. That needs no
-///         PostgreSQL and is testable here. The other half of the same divergence is not: PostgreSQL's portable
+///         <c>Ä</c> and <c>ä</c> are different characters to it and the same character in memory. The other half of
+///         the same divergence needs a server and is in <see cref="PostgreSqlLegTests" />: PostgreSQL's portable
 ///         <c>LIKE</c> is case-sensitive even on ASCII, so a consumer who develops against the in-memory leg
-///         ships a case-sensitive <c>$ilike</c> without <c>.UsePostgreSql()</c> and sees no error anywhere. That
-///         half is documented rather than asserted, because the suite has no PostgreSQL leg to assert it on.
+///         ships a case-sensitive <c>$ilike</c> without <c>.UsePostgreSql()</c> and sees no error anywhere.
 ///     </para>
 /// </summary>
 public sealed class CaseParityTests(AccentFixture fixture) : IClassFixture<AccentFixture> {

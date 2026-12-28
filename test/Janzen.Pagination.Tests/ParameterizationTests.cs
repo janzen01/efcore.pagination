@@ -16,23 +16,9 @@ namespace Janzen.Pagination.Tests;
 /// </summary>
 public sealed class ParameterizationTests(SqliteFixture fixture) : IClassFixture<SqliteFixture> {
 
-	/// <summary>
-	///     The composed statement without <c>ToQueryString</c>'s <c>.param set</c> preamble. Stripping it is what
-	///     makes "the value does not appear" mean the statement body rather than the parameter listing, which
-	///     carries the value under either implementation.
-	/// </summary>
 	private string StatementFor(PaginateQuery request) {
-
 		using var context = fixture.CreateContext();
-
-		string queryString = SqliteFixture.Products(context).ApplyPaginateFilters(request, TestData.Config).Query.ToQueryString();
-
-		return string.Join(' ', queryString
-			.Split('\n')
-			.Where(line => !line.TrimStart().StartsWith(".param", StringComparison.Ordinal))
-			.SelectMany(line => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
-		);
-
+		return SqlText.Statement(SqliteFixture.Products(context).ApplyPaginateFilters(request, TestData.Config).Query.ToQueryString());
 	}
 
 	[Fact]
