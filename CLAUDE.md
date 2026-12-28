@@ -337,10 +337,14 @@ replaces `defineConfig`, serves `docs/src` at the root, and serves every subfold
   the built file covers all of that file's addresses. **Archived pages point at themselves**, not at the root —
   they are a different version's content, and saying otherwise becomes a lie the moment their line stops being
   the newest. The four redirect stubs are **skipped**: they already say "do not index" three ways, and pairing
-  `noindex` with a canonical sends a crawler contradictory instructions. The published origin is the `site`
-  constant at the top of the file, which also produces `base`, the favicon prefix and `sitemap.hostname` —
-  it was four literals, and the canonical is the one nothing checks, so a rename that missed it would leave
+  `noindex` with a canonical sends a crawler contradictory instructions. The published origin is `SITE` in
+  `scripts/site.mjs`, which also produces `base`, the favicon prefix, `sitemap.hostname` and the address the
+  scripts look for — the canonical is the one nothing checks, so a rename that missed it would leave
   every page naming an address that no longer exists while the sitemap correctly advertised the new one.
+- **`scripts/site.mjs` holds what `config.mts` and the scripts have to agree on**: that origin, the list of
+  archived versions, every page with the address it is served at, which pages are redirect stubs (read from their
+  front matter, so a new stub needs no list), the ids of a built page, and `failOn`, which reports **every** problem
+  before the run ends. Use it rather than reading any of these a second time.
 - **A new file under `.vitepress/theme/` needs the dev server restarted.** HMR picks up edits to a theme that
   already existed, but not the theme appearing for the first time, and the symptom is that the stylesheet
   simply has no effect while the build output has it. Cost an evening once: the mermaid CSS below looked
