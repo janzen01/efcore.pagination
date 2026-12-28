@@ -68,6 +68,9 @@ public sealed class ValueShape {
 	/// <summary>Beside the two above, a column of the type Npgsql maps a <see cref="DateTime" /> to by default.</summary>
 	public DateTime Zoned { get; set; }
 
+	/// <summary>The same UTC in <c>timestamp without time zone[]</c>, where the converter sits on the element.</summary>
+	public List<DateTime> StoredMoments { get; set; } = [];
+
 	public List<ValueShapeChild> Children { get; set; } = [];
 
 }
@@ -84,6 +87,9 @@ public sealed class ValueShapeChild {
 	public Tally Tally { get; set; }
 
 	public TimeOnly Time { get; set; }
+
+	/// <summary>UTC kept the way <see cref="ValueShape.Recorded" /> is.</summary>
+	public DateTime Recorded { get; set; }
 
 	public string? Nick { get; set; }
 
@@ -129,6 +135,9 @@ public sealed class ValueShapeDbContext(DbContextOptions<ValueShapeDbContext> op
 		var recorded = modelBuilder.Entity<ValueShape>().Property(shape => shape.Recorded).HasConversion(utc);
 		var maybeRecorded = modelBuilder.Entity<ValueShape>().Property(shape => shape.MaybeRecorded).HasConversion(utc);
 		var zoned = modelBuilder.Entity<ValueShape>().Property(shape => shape.Zoned);
+		var childRecorded = modelBuilder.Entity<ValueShapeChild>().Property(child => child.Recorded).HasConversion(utc);
+		var moments = modelBuilder.Entity<ValueShape>().PrimitiveCollection(shape => shape.StoredMoments).ElementType();
+		moments.HasConversion(utc);
 
 		if (!Database.IsNpgsql()) return;
 
@@ -137,6 +146,8 @@ public sealed class ValueShapeDbContext(DbContextOptions<ValueShapeDbContext> op
 		recorded.HasColumnType("timestamp without time zone");
 		maybeRecorded.HasColumnType("timestamp without time zone");
 		zoned.HasColumnType("timestamp with time zone");
+		childRecorded.HasColumnType("timestamp without time zone");
+		moments.HasStoreType("timestamp without time zone");
 
 	}
 
@@ -209,23 +220,24 @@ public sealed class ValueShapeFixture : IAsyncLifetime {
 				MaybeStoredTimes = [whole],
 				Numbers = [1, 2, 3], Labels = ["a", "b"], Grade = new Grade { Points = 10 }, MaybeGrade = new Grade { Points = 10 },
 				Planned = eight, MaybePlanned = eight, Recorded = ten, MaybeRecorded = ten, Zoned = ten,
+				StoredMoments = [ten, ten.AddHours(1)],
 				Children = [
-					new ValueShapeChild { Id = 1, Name = "ann", Code = "abc", Tally = new Tally { Count = 1 }, Nick = "ann", Time = whole, Weight = 0.1f, Ratio = ratio, Serial = ulong.MaxValue, Slot = new Slot(whole), MaybeSlot = new Slot(whole), Load = new Load(0.1f), Marks = ["x", "y"] },
-					new ValueShapeChild { Id = 2, Name = "bob", Code = "def", Tally = new Tally { Count = 2 }, Time = fraction, Weight = 0.5f, Slot = new Slot(fraction), Load = new Load(0.5f), Marks = ["x"] }
+					new ValueShapeChild { Id = 1, Name = "ann", Code = "abc", Tally = new Tally { Count = 1 }, Nick = "ann", Time = whole, Recorded = ten, Weight = 0.1f, Ratio = ratio, Serial = ulong.MaxValue, Slot = new Slot(whole), MaybeSlot = new Slot(whole), Load = new Load(0.1f), Marks = ["x", "y"] },
+					new ValueShapeChild { Id = 2, Name = "bob", Code = "def", Tally = new Tally { Count = 2 }, Time = fraction, Recorded = ten.AddHours(1), Weight = 0.5f, Slot = new Slot(fraction), Load = new Load(0.5f), Marks = ["x"] }
 				]
 			},
 			new() {
 				Id = 2, At = fraction, MaybeAt = fraction, Length = TimeSpan.FromMilliseconds(5_400_250), StoredTimes = [whole],
 				Numbers = [1], Labels = ["a"], Grade = new Grade { Points = 20 }, MaybeGrade = new Grade { Points = 20 },
-				Planned = nine, MaybePlanned = eight, Recorded = ten.AddHours(1), MaybeRecorded = ten, Zoned = ten.AddHours(1),
-				Children = [new ValueShapeChild { Id = 3, Name = "ann", Code = "ghi", Tally = new Tally { Count = 1 }, Nick = "ann", Time = whole, Weight = 0.1f, Ratio = ratio, Serial = ulong.MaxValue, Slot = new Slot(whole), Load = new Load(0.1f) }]
+				Planned = nine, MaybePlanned = eight, Recorded = ten.AddHours(1), MaybeRecorded = ten, Zoned = ten.AddHours(1), StoredMoments = [ten],
+				Children = [new ValueShapeChild { Id = 3, Name = "ann", Code = "ghi", Tally = new Tally { Count = 1 }, Nick = "ann", Time = whole, Recorded = ten, Weight = 0.1f, Ratio = ratio, Serial = ulong.MaxValue, Slot = new Slot(whole), Load = new Load(0.1f) }]
 			},
 			new() {
 				Id = 3, At = new TimeOnly(23, 59, 59), MaybeAt = whole, Length = TimeSpan.FromHours(2), StoredTimes = [fraction],
 				Numbers = [2, 3], Labels = [], Grade = new Grade { Points = 10 }, MaybeGrade = new Grade { Points = 20 },
 				// Ten in UTC, so a value written as ten at another offset must not find it.
 				Planned = eight.PlusHours(2), MaybePlanned = nine, Recorded = ten.AddHours(2), MaybeRecorded = ten.AddHours(1), Zoned = ten.AddHours(2),
-				Children = [new ValueShapeChild { Id = 4, Name = "cid", Time = fraction, Weight = 2, Marks = ["y"] }]
+				Children = [new ValueShapeChild { Id = 4, Name = "cid", Time = fraction, Recorded = ten.AddHours(1), Weight = 2, Marks = ["y"] }]
 			},
 			// Everything that can be empty or null is.
 			new() { Id = 4, Recorded = ten.AddDays(-1), Zoned = ten.AddDays(-1) }

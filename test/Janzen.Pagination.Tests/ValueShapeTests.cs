@@ -26,8 +26,10 @@ public sealed class ValueShapeTests(ValueShapeFixture fixture) : IClassFixture<V
 		.Filterable("numbers", s => s.Numbers, PaginateFilterOperator.Contains)
 		.Filterable("labels", s => s.Labels, PaginateFilterOperator.Contains)
 		.Filterable("storedTimes", s => s.StoredTimes, PaginateFilterOperator.Contains)
+		.Filterable("storedMoments", s => s.StoredMoments, PaginateFilterOperator.Contains)
 		.Filterable("childNames", s => s.Children.Select(c => c.Name), PaginateFilterOperator.Contains)
 		.Filterable("childTimes", s => s.Children.Select(c => c.Time), PaginateFilterOperator.Contains)
+		.Filterable("childRecorded", s => s.Children.Select(c => c.Recorded), PaginateFilterOperator.Contains)
 		// The same projection spelled through Queryable, which EF Core translates to the same SQL.
 		.Filterable("queriedTimes", s => s.Children.AsQueryable().Select(c => c.Time), PaginateFilterOperator.Contains)
 		.Filterable("childWeights", s => s.Children.Select(c => c.Weight), PaginateFilterOperator.Contains)
@@ -76,12 +78,18 @@ public sealed class ValueShapeTests(ValueShapeFixture fixture) : IClassFixture<V
 		("labels", "$contains:a,b", [1]),
 		("labels", "$not:$contains:a", [3, 4]),
 		("storedTimes", "$contains:12:00:00.5", [1, 3]),
+		("storedMoments", "$contains:2026-08-02T10:00:00", [1, 2]),
+		("storedMoments", "$contains:2026-08-02T10:00:00,2026-08-02T11:00:00", [1]),
+		("storedMoments", "$not:$contains:2026-08-02T10:00:00", [3, 4]),
 		("childNames", "$contains:ann", [1, 2]),
 		("childNames", "$contains:ann,bob", [1]),
 		("childNames", "$not:$contains:ann", [3, 4]),
 		("childTimes", "$contains:10:30:00", [1, 2]),
 		("childTimes", "$contains:10:30:00,12:00:00.5", [1]),
 		("childTimes", "$not:$contains:10:30:00", [3, 4]),
+		("childRecorded", "$contains:2026-08-02T10:00:00", [1, 2]),
+		("childRecorded", "$contains:2026-08-02T10:00:00,2026-08-02T11:00:00", [1]),
+		("childRecorded", "$not:$contains:2026-08-02T10:00:00", [3, 4]),
 		("queriedTimes", "$contains:10:30:00", [1, 2]),
 		("childWeights", "$contains:0.1", [1, 2]),
 		("childWeights", "$contains:0.1,0.5", [1]),
