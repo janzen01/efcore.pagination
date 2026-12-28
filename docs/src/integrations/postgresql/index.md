@@ -228,7 +228,16 @@ modelBuilder.Entity<Reading>().Property(r => r.RecordedAt)
 modelBuilder.Entity<Reading>().Property(r => r.ArchivedAt)
     .HasColumnType("timestamp without time zone")
     .HasConversion(utcTimestamp);
+
+// A List<DateTime> in one column (timestamp[]) takes it on the element.
+modelBuilder.Entity<Reading>().PrimitiveCollection(r => r.Alarms).ElementType(e => e
+    .HasStoreType("timestamp without time zone")
+    .HasConversion(utcTimestamp)
+);
 ```
+
+`$contains` over the times of related rows (`r => r.Samples.Select(s => s.TakenAt)`) follows the converter on the
+related entity's own property.
 
 ::: warning The column has to hold UTC
 The converter only changes the mark, never the time. A column holding local times is compared as if it held UTC, so a
