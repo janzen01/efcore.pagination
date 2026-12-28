@@ -280,8 +280,8 @@ WHERE "p"."Status" = @p
 #### `$in` — one of
 
 Comma-separated. On SQLite the list arrives as a single JSON parameter rather than an inlined `IN (…)`, which
-is exactly the point of parameterizing: one cached plan, whatever the list contains. `TimeOnly` and `TimeSpan`
-are the exception and send one parameter per value, for a reason given in
+is exactly the point of parameterizing: one cached plan, whatever the list contains. Times, floating-point numbers,
+and `ulong` are the exception on SQLite, for `$eq` as well, and are compared in two forms for a reason given in
 [Performance](/recipes/performance/#index-what-you-exposed-not-what-you-query).
 
 ```http

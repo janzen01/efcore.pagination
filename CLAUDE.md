@@ -553,7 +553,7 @@ independent of each other — consumers pick the extensions they need:
 - **net11.0-only**, `Nullable=enable`, `ImplicitUsings=enable` ([Directory.Build.props](Directory.Build.props)),
   **C# `15.0` pinned there**, never `latest`: under the RC SDK the IDE reads `latest` as C# 14.
 - **CPM** — every package version lives in [Directory.Packages.props](Directory.Packages.props); don't pin versions in a `.csproj`.
-  The EF Core family (`Microsoft.EntityFrameworkCore`, `.Relational`, `.Sqlite`) is a **range capped below the next
+  The EF Core family (`Microsoft.EntityFrameworkCore`, `.Relational`, `.InMemory`, `.Sqlite`) is a **range capped below the next
   major** (`[11.0.0, 12.0.0)` on this line, `[10.0.14, 11.0.0)` on `release/10.x`), the way
   Npgsql caps its own: a line's engine loaded against the next EF Core major can fail at runtime, and with the cap
   a restore that resolves EF Core `12.0.0` or later reports NU1608. While a line is in preview its floor sits on
@@ -856,8 +856,8 @@ needs, in order — most of them are guarded, and the guard fires *after* the ta
     registration API, which lags it.
 
 ## Testing
-`test/Janzen.Pagination.Tests` (xunit v3) — `dotnet test Janzen.Pagination.slnx -c Release`. Two legs, both in-process,
-neither needing Docker:
+`test/Janzen.Pagination.Tests` (xunit v3) — `dotnet test Janzen.Pagination.slnx -c Release`. Three legs, all in-process,
+none needing Docker:
 
 > **[global.json](global.json) is load-bearing**: it selects the **Microsoft.Testing.Platform** runner for `dotnet test`.
 > MTP v2 dropped the VSTest bridge on the .NET 10 SDK, so without that file *every* `dotnet test` here — yours, `ci.yml`
@@ -883,6 +883,9 @@ neither needing Docker:
   "no" and quietly disagreed with the database. A value-typed member is lifted to `Nullable<T>` on the way, so
   a caller reads the rewritten expression's type rather than the member's. `NestedPathTests` is the leg's
   parity suite; seven of its nine cases fail if the rewriter is short-circuited.
+- **EF Core's in-memory provider**, in `ValueShapeTests` only — the one EF Core provider with no relational column,
+  where a parsed value keeps its in-memory form (`IsNonRelational`). It translates no condition on an element of a
+  stored collection, so those cases leave it out.
 
 Two SQLite limits shape what may be asserted there, and **neither is the library's doing** — both reproduce with a
 plain `Where` and no engine involved:

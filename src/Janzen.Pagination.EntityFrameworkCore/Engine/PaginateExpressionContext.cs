@@ -16,8 +16,8 @@ namespace Janzen.Pagination.EntityFrameworkCore.Engine;
 // NonRelational narrows the first one, for a parsed value only: an EF Core provider with no relational column behind
 // it (the in-memory one, which compares with the type's own equality) keeps the value's in-memory form.
 //
-// MayBeSqlServer widens what a pattern escapes. It defaults to true because a query that does not name its provider
-// counts as SQL Server.
+// MayBeSqlServer widens what a pattern escapes, and MayBeSqlite adds the second form of a value SQLite writes in two
+// ways. Both default to true because a query that does not name its provider counts as either.
 internal readonly record struct PaginateExpressionContext(
 	bool UseDatabaseFunctions,
 	bool InMemory,
@@ -25,5 +25,6 @@ internal readonly record struct PaginateExpressionContext(
 	int MinSearchLength,
 	int MaxSearchLength,
 	bool NonRelational = false,
-	bool MayBeSqlServer = true
+	bool MayBeSqlServer = true,
+	bool MayBeSqlite = true
 );

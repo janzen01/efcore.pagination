@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 using NodaTime;
@@ -19,6 +20,17 @@ public struct Grade {
 public struct Tally {
 
 	public int Count { get; set; }
+
+}
+
+/// <summary>A class that overrides <see cref="object.Equals(object)" /> and declares no <c>==</c>, as <see cref="System.Net.IPAddress" /> does.</summary>
+public sealed class Mark(string text) {
+
+	public string Text { get; } = text;
+
+	public override bool Equals(object? obj) { return obj is Mark mark && mark.Text == Text; }
+
+	public override int GetHashCode() { return Text.GetHashCode(StringComparison.Ordinal); }
 
 }
 
@@ -48,6 +60,11 @@ public sealed class ValueShape {
 
 	public List<TimeOnly?> MaybeStoredTimes { get; set; } = [];
 
+	public List<float> StoredWeights { get; set; } = [];
+
+	/// <summary>Kept as one JSON document, so none of its values has a column.</summary>
+	public ValueShapeNote? Note { get; set; }
+
 	public List<int> Numbers { get; set; } = [];
 
 	public List<string>? Labels { get; set; }
@@ -55,6 +72,8 @@ public sealed class ValueShape {
 	public Grade Grade { get; set; }
 
 	public Grade? MaybeGrade { get; set; }
+
+	public Mark? Mark { get; set; }
 
 	public OffsetDateTime Planned { get; set; }
 
@@ -72,6 +91,14 @@ public sealed class ValueShape {
 	public List<DateTime> StoredMoments { get; set; } = [];
 
 	public List<ValueShapeChild> Children { get; set; } = [];
+
+}
+
+public sealed class ValueShapeNote {
+
+	public TimeOnly Time { get; set; }
+
+	public float Weight { get; set; }
 
 }
 
@@ -123,12 +150,14 @@ public sealed class ValueShapeDbContext(DbContextOptions<ValueShapeDbContext> op
 
 		modelBuilder.Entity<ValueShape>().Property(shape => shape.Grade).HasConversion(points);
 		modelBuilder.Entity<ValueShape>().Property(shape => shape.MaybeGrade).HasConversion(points);
+		modelBuilder.Entity<ValueShape>().Property(shape => shape.Mark).HasConversion(mark => mark!.Text, value => new Mark(value));
 		modelBuilder.Entity<ValueShape>().Property(shape => shape.Planned).HasConversion(moment);
 		modelBuilder.Entity<ValueShape>().Property(shape => shape.MaybePlanned).HasConversion(moment);
 		modelBuilder.Entity<ValueShapeChild>().Property(child => child.Slot).HasConversion(start);
 		modelBuilder.Entity<ValueShapeChild>().Property(child => child.MaybeSlot).HasConversion(start);
 		modelBuilder.Entity<ValueShapeChild>().Property(child => child.Load).HasConversion(load => load.Kilograms, value => new Load(value));
 		modelBuilder.Entity<ValueShapeChild>().Property(child => child.Tally).HasConversion(tally => tally.Count, value => new Tally { Count = value });
+		modelBuilder.Entity<ValueShape>().OwnsOne(shape => shape.Note, note => note.ToJson());
 		var code = modelBuilder.Entity<ValueShapeChild>().Property(child => child.Code);
 		if (Database.IsSqlite()) code.UseCollation("NOCASE");
 
@@ -153,17 +182,20 @@ public sealed class ValueShapeDbContext(DbContextOptions<ValueShapeDbContext> op
 
 }
 
-/// <summary>Where a request runs. The three have to answer alike, except where a value keeps its offset in memory.</summary>
+/// <summary>Where a request runs. The four have to answer alike, except where a value keeps its offset in memory.</summary>
 public enum ShapeLeg {
 
 	Memory,
+	/// <summary>EF Core's own in-memory provider, which translates a query and has no relational column.</summary>
+	EfInMemory,
+
 	Sqlite,
 	PostgreSql
 
 }
 
 /// <summary>
-///     The same four rows in a list, in a SQLite in-memory database and, when
+///     The same four rows in a list, in EF Core's in-memory provider, in a SQLite in-memory database and, when
 ///     <see cref="PostgreSqlFixture.IsAvailable" />, on a PostgreSQL server. The server leg drops and recreates a
 ///     database of its own, named after the one the connection string names, so it never meets the other fixture's.
 /// </summary>
@@ -173,6 +205,10 @@ public sealed class ValueShapeFixture : IAsyncLifetime {
 	private DbContextOptions<ValueShapeDbContext> _sqlite = null!;
 	private DbContextOptions<ValueShapeDbContext>? _postgreSql;
 
+	private readonly DbContextOptions<ValueShapeDbContext> _efInMemory = new DbContextOptionsBuilder<ValueShapeDbContext>()
+		.UseInMemoryDatabase("value-shapes", new InMemoryDatabaseRoot())
+		.Options;
+
 	public async ValueTask InitializeAsync() {
 
 		// The :memory: database lives as long as its connection, so the fixture owns one for its lifetime.
@@ -181,6 +217,7 @@ public sealed class ValueShapeFixture : IAsyncLifetime {
 
 		_sqlite = new DbContextOptionsBuilder<ValueShapeDbContext>().UseSqlite(_connection).Options;
 		await SeedAsync(_sqlite);
+		await SeedAsync(_efInMemory);
 
 		if (!PostgreSqlFixture.IsAvailable) return;
 
@@ -217,8 +254,8 @@ public sealed class ValueShapeFixture : IAsyncLifetime {
 		return [
 			new() {
 				Id = 1, At = whole, MaybeAt = whole, Length = TimeSpan.FromHours(1), StoredTimes = [whole, fraction],
-				MaybeStoredTimes = [whole],
-				Numbers = [1, 2, 3], Labels = ["a", "b"], Grade = new Grade { Points = 10 }, MaybeGrade = new Grade { Points = 10 },
+				MaybeStoredTimes = [whole], StoredWeights = [0.1f, 0.5f], Note = new ValueShapeNote { Time = whole, Weight = 0.1f },
+				Numbers = [1, 2, 3], Labels = ["a", "b"], Grade = new Grade { Points = 10 }, MaybeGrade = new Grade { Points = 10 }, Mark = new Mark("a"),
 				Planned = eight, MaybePlanned = eight, Recorded = ten, MaybeRecorded = ten, Zoned = ten,
 				StoredMoments = [ten, ten.AddHours(1)],
 				Children = [
@@ -227,13 +264,13 @@ public sealed class ValueShapeFixture : IAsyncLifetime {
 				]
 			},
 			new() {
-				Id = 2, At = fraction, MaybeAt = fraction, Length = TimeSpan.FromMilliseconds(5_400_250), StoredTimes = [whole],
-				Numbers = [1], Labels = ["a"], Grade = new Grade { Points = 20 }, MaybeGrade = new Grade { Points = 20 },
+				Id = 2, At = fraction, MaybeAt = fraction, Length = TimeSpan.FromMilliseconds(5_400_250), StoredTimes = [whole], StoredWeights = [0.1f],
+				Numbers = [1], Labels = ["a"], Grade = new Grade { Points = 20 }, MaybeGrade = new Grade { Points = 20 }, Mark = new Mark("b"),
 				Planned = nine, MaybePlanned = eight, Recorded = ten.AddHours(1), MaybeRecorded = ten, Zoned = ten.AddHours(1), StoredMoments = [ten],
 				Children = [new ValueShapeChild { Id = 3, Name = "ann", Code = "ghi", Tally = new Tally { Count = 1 }, Nick = "ann", Time = whole, Recorded = ten, Weight = 0.1f, Ratio = ratio, Serial = ulong.MaxValue, Slot = new Slot(whole), Load = new Load(0.1f) }]
 			},
 			new() {
-				Id = 3, At = new TimeOnly(23, 59, 59), MaybeAt = whole, Length = TimeSpan.FromHours(2), StoredTimes = [fraction],
+				Id = 3, At = new TimeOnly(23, 59, 59), MaybeAt = whole, Length = TimeSpan.FromHours(2), StoredTimes = [fraction], Note = new ValueShapeNote { Time = fraction, Weight = 2 },
 				Numbers = [2, 3], Labels = [], Grade = new Grade { Points = 10 }, MaybeGrade = new Grade { Points = 20 },
 				// Ten in UTC, so a value written as ten at another offset must not find it.
 				Planned = eight.PlusHours(2), MaybePlanned = nine, Recorded = ten.AddHours(2), MaybeRecorded = ten.AddHours(1), Zoned = ten.AddHours(2),
@@ -247,6 +284,9 @@ public sealed class ValueShapeFixture : IAsyncLifetime {
 
 	/// <summary>Theory rows that ask each case on each leg.</summary>
 	public static MatrixTheoryData<ShapeLeg, (string Field, string Criterion, int[] Ids)> OnEveryLeg(params (string, string, int[])[] cases) { return new MatrixTheoryData<ShapeLeg, (string, string, int[])>(Enum.GetValues<ShapeLeg>(), cases); }
+
+	/// <summary>Theory rows without EF Core's in-memory provider, which translates no condition on an element of a stored collection.</summary>
+	public static MatrixTheoryData<ShapeLeg, (string Field, string Criterion, int[] Ids)> OnEveryLegButEfInMemory(params (string, string, int[])[] cases) { return new MatrixTheoryData<ShapeLeg, (string, string, int[])>([ShapeLeg.Memory, ShapeLeg.Sqlite, ShapeLeg.PostgreSql], cases); }
 
 	/// <summary>Theory rows that ask each case on the two database legs only.</summary>
 	public static MatrixTheoryData<ShapeLeg, (string Field, string Criterion, int[] Ids)> OnEveryDatabase(params (string, string, int[])[] cases) { return new MatrixTheoryData<ShapeLeg, (string, string, int[])>([ShapeLeg.Sqlite, ShapeLeg.PostgreSql], cases); }
@@ -270,6 +310,7 @@ public sealed class ValueShapeFixture : IAsyncLifetime {
 
 	public ValueShapeDbContext CreateContext(ShapeLeg leg) {
 		if (leg == ShapeLeg.Sqlite) return new ValueShapeDbContext(_sqlite);
+		if (leg == ShapeLeg.EfInMemory) return new ValueShapeDbContext(_efInMemory);
 
 		Assert.SkipUnless(PostgreSqlFixture.IsAvailable, PostgreSqlLegTests.Gate);
 		return new ValueShapeDbContext(_postgreSql!);
