@@ -55,11 +55,11 @@ $env:JANZEN_TEST_POSTGRES = "Host=localhost;Port=5432;Database=janzen_pagination
 dotnet test Janzen.Pagination.slnx -c Release
 ```
 
-**The database it names is dropped and recreated**, and so is a second one with `_shapes` added to that name, which
-stays on the server. Point it at a throwaway one. CI supplies the variable from a
-`postgres:18.7` service container on the Ubuntu runner — service containers are Linux-only on GitHub-hosted runners,
-which is why that leg is not on the three-OS matrix — and the job is part of `ci-ok`, so the assertions are never
-skipped anywhere that decides whether code merges.
+The database it names is never touched and does not have to exist. The tests **drop and recreate** two databases of
+their own, that name with `pagination_tests_` and `pagination_shapes_` in front, and leave them on the server. CI
+supplies the variable from a `postgres:18.7` service container on the Ubuntu runner — service containers are Linux-only
+on GitHub-hosted runners, which is why that leg is not on the three-OS matrix — and the job is part of `ci-ok`, so the
+assertions are never skipped anywhere that decides whether code merges.
 
 ## 4. Graphify — code knowledge graph (for AI agents)
 
