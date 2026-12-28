@@ -174,7 +174,7 @@ public sealed class ValueShapeFixture : IAsyncLifetime {
 		if (!PostgreSqlFixture.IsAvailable) return;
 
 		var target = new NpgsqlConnectionStringBuilder(PostgreSqlFixture.ConnectionString);
-		target.Database += "_shapes";
+		target.Database = "pagination_shapes_" + target.Database;
 		// Without statistics the planner expects a long $contains list to be expensive enough for JIT, and compiling
 		// its 900 subqueries takes longer than the command timeout, for a statement that then runs in milliseconds.
 		target.Options += " -c jit=off";
