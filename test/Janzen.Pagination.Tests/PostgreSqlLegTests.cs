@@ -4,6 +4,8 @@ using Janzen.Pagination.EntityFrameworkCore.Like;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
+using Npgsql;
+
 namespace Janzen.Pagination.Tests;
 
 /// <summary>
@@ -12,9 +14,9 @@ namespace Janzen.Pagination.Tests;
 ///     fixture initializes nothing and every test in <see cref="PostgreSqlLegTests" /> is gated off.
 /// </summary>
 /// <remarks>
-///     The database the connection string names is <b>dropped and recreated</b>, so it must be a throwaway one.
-///     CI points this at a service container that exists for the length of the job; a contributor pointing it
-///     at a local server is expected to name a database created for the purpose.
+///     The tests drop and recreate a database of their own, named after the one the connection string names, and
+///     never touch that one. The name goes in front because PostgreSQL cuts a name at 63 bytes: a long one would
+///     lose an ending and become the caller's database again.
 /// </remarks>
 public sealed class PostgreSqlFixture : IAsyncLifetime {
 
@@ -30,7 +32,10 @@ public sealed class PostgreSqlFixture : IAsyncLifetime {
 
 		if (!IsAvailable) return;
 
-		_options = new DbContextOptionsBuilder<TestDbContext>().UseNpgsql(ConnectionString).Options;
+		var target = new NpgsqlConnectionStringBuilder(ConnectionString);
+		target.Database = "pagination_tests_" + target.Database;
+
+		_options = new DbContextOptionsBuilder<TestDbContext>().UseNpgsql(target.ConnectionString).Options;
 
 		await using var context = CreateContext();
 		await context.Database.EnsureDeletedAsync();
@@ -67,7 +72,7 @@ public sealed class PostgreSqlFixture : IAsyncLifetime {
 [Collection("LikeDefaults")]
 public sealed class PostgreSqlLegTests(PostgreSqlFixture fixture) : IClassFixture<PostgreSqlFixture>, IDisposable {
 
-	public const string Gate = "Set " + PostgreSqlFixture.ConnectionStringVariable + " to a throwaway PostgreSQL database to run this leg.";
+	public const string Gate = "Set " + PostgreSqlFixture.ConnectionStringVariable + " to a PostgreSQL connection string to run this leg.";
 
 	private readonly IPaginateLikeStrategy _previous = PaginateLikeDefaults.Strategy;
 
@@ -91,6 +96,12 @@ public sealed class PostgreSqlLegTests(PostgreSqlFixture fixture) : IClassFixtur
 	private string Sql(PaginateQuery request) {
 		using var context = fixture.CreateContext();
 		return context.Products.AsNoTracking().ApplyPaginateFilters(request, TestData.Config).Query.ToQueryString();
+	}
+
+	[Fact(Skip = Gate, SkipUnless = nameof(IsAvailable))]
+	public void The_database_the_connection_string_names_is_not_the_one_the_tests_drop() {
+		using var context = fixture.CreateContext();
+		Assert.NotEqual(new NpgsqlConnectionStringBuilder(PostgreSqlFixture.ConnectionString).Database, context.Database.GetDbConnection().Database);
 	}
 
 	[Theory(Skip = Gate, SkipUnless = nameof(IsAvailable))]

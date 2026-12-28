@@ -183,9 +183,8 @@ jobs:
         run: dotnet build Janzen.Pagination.slnx -c Release --no-restore -warnaserror
 
       # The variable is set unconditionally, so in the only place that decides whether code merges the gated
-      # class always runs and there is nothing to skip. The database it names is dropped and recreated by the
-      # fixture, which is why it is not the container's own `postgres` one. The whole suite runs rather than a
-      # filtered subset: it costs seconds and it proves the gate opens without disturbing anything else.
+      # class always runs and there is nothing to skip. The whole suite runs rather than a filtered subset: it
+      # costs seconds and it proves the gate opens without disturbing anything else.
       - name: Test (PostgreSQL leg)
         env:
           JANZEN_TEST_POSTGRES: Host=localhost;Port=5432;Database=janzen_pagination_ci;Username=postgres;Password=postgres
