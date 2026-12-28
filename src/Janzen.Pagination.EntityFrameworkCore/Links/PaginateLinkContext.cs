@@ -91,8 +91,7 @@ public sealed record PaginateLinkContext(string Path, IReadOnlyList<KeyValuePair
 	private static string ValidatePath(string path) {
 
 		// The name is spelled out: CallerArgumentExpression would report the lowercase positional parameter
-		// while the throw below already says Path, and one constructor reporting an argument two ways is the
-		// very defect WEB-04 fixes elsewhere in this change.
+		// while the throw below already says Path.
 		ArgumentNullException.ThrowIfNull(path, nameof(Path));
 
 		int offending = path.AsSpan().IndexOfAny(ForbiddenInAPath);

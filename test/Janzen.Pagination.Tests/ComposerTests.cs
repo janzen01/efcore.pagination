@@ -51,7 +51,7 @@ public sealed class ComposerTests(SqliteFixture fixture) : IClassFixture<SqliteF
 		// Two commands run: the count, then the page. Only the page carries a LIMIT.
 		string executed = Assert.Single(executedSql.Select(CommandSql), sql => sql.Contains("LIMIT", StringComparison.Ordinal));
 
-		Assert.Equal(Normalize(executed), Normalize(composed));
+		Assert.Equal(SqlText.Statement(executed), SqlText.Statement(composed));
 
 	}
 
@@ -74,7 +74,7 @@ public sealed class ComposerTests(SqliteFixture fixture) : IClassFixture<SqliteF
 		// One command, not two: the unlimited path skips the count because the fetched set is the count.
 		string executed = Assert.Single(executedSql.Select(CommandSql), sql => sql.Length > 0);
 
-		Assert.Equal(Normalize(executed), Normalize(composed));
+		Assert.Equal(SqlText.Statement(executed), SqlText.Statement(composed));
 
 	}
 
@@ -299,18 +299,6 @@ public sealed class ComposerTests(SqliteFixture fixture) : IClassFixture<SqliteF
 	private static string CommandSql(string logEntry) {
 		int header = logEntry.IndexOf("Executed DbCommand", StringComparison.Ordinal);
 		return header < 0 ? "" : logEntry[(logEntry.IndexOf('\n', header) + 1)..];
-	}
-
-	/// <summary>
-	///     Collapses whitespace and drops <c>ToQueryString</c>'s <c>.param set</c> preamble, so the comparison is of
-	///     the statement rather than of two tools' formatting.
-	/// </summary>
-	private static string Normalize(string sql) {
-		return string.Join(' ', sql
-			.Split('\n')
-			.Where(line => !line.TrimStart().StartsWith(".param", StringComparison.Ordinal))
-			.SelectMany(line => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
-		);
 	}
 
 }

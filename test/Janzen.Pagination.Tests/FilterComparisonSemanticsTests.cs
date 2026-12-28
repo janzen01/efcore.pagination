@@ -163,15 +163,10 @@ public sealed class FilterComparisonSemanticsTests(SqliteFixture fixture, ValueS
 
 		using var context = fixture.CreateContext();
 
-		string sql = SqliteFixture.Products(context)
+		string statement = SqlText.Statement(SqliteFixture.Products(context)
 			.ApplyPaginateFilters(Query.Filter("externalId", $"$btw:{TestData.ExternalId(3)},{TestData.ExternalId(6)}"), EmptyValueConfig)
 			.Query
-			.ToQueryString();
-
-		string statement = string.Join(' ', sql
-			.Split('\n')
-			.Where(line => !line.TrimStart().StartsWith(".param", StringComparison.Ordinal))
-			.SelectMany(line => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+			.ToQueryString()
 		);
 
 		Assert.Contains("\"ExternalId\" >= @", statement, StringComparison.Ordinal);
