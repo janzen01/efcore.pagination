@@ -37,7 +37,6 @@ internal static class PaginateQueryParser {
 			// this comparer, so an assignment could not overwrite; after it, ?filter.status=$eq:A&filter.%20status=$eq:B
 			// collapses to one key and last-wins would drop $eq:A without a word -- turning a request that
 			// answered 400 for the unconfigured ' status' into a 200 carrying half of what the caller sent.
-			// Silently discarding a criterion is the failure mode this whole change exists to remove.
 			filters ??= new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
 
 			if (!filters.TryAdd(field, CopyValues(values))) duplicateFilter ??= $"Filter for field '{field}' is specified more than once.";
@@ -64,8 +63,8 @@ internal static class PaginateQueryParser {
 
 	}
 
-	// Derived rather than restated: UnlimitedLimit is still Unshipped, so its value may still move, and a
-	// second textual spelling of it would leave the HTTP path matching the old one with nothing failing.
+	// Derived rather than restated: a second textual spelling of the value would leave the HTTP path matching the
+	// old one if it ever moved, with nothing failing.
 	private readonly static string UnlimitedLiteral = PaginateQuery.UnlimitedLimit.ToString(CultureInfo.InvariantCulture);
 
 	/// <summary>

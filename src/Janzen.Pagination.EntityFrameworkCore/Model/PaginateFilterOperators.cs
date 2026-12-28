@@ -45,7 +45,8 @@ public static class PaginateFilterOperators {
 		PaginateFilterOperator.Between
 	];
 
-	private readonly static HashSet<Type> Comparable = [
+	/// <summary>The built-in number, date, and time types: the ones a range is derived for, and leaves for the projection builder.</summary>
+	internal readonly static HashSet<Type> Comparable = [
 		typeof(sbyte), typeof(byte), typeof(short), typeof(ushort), typeof(int), typeof(uint), typeof(long), typeof(ulong),
 		typeof(float), typeof(double), typeof(decimal),
 		typeof(DateTime), typeof(DateTimeOffset), typeof(DateOnly), typeof(TimeOnly), typeof(TimeSpan)

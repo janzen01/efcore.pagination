@@ -46,16 +46,11 @@ public sealed class FilterGrammarTests(SqliteFixture fixture) : IClassFixture<Sq
 		Assert.Equal("Filter 'rank' does not support operator '$ilike'.", await Rejects(Query.Filter("rank", "$ilike:x")));
 	}
 
-	[Fact]
-	public async Task Null_is_the_one_operator_allowed_without_a_value() {
-		Assertions.HasIds(await Page(Query.Filter("discontinuedAt", "$null")), 1, 2, 3, 4, 5, 7, 8);
-	}
-
 	[Theory]
 	[InlineData("$null:false")]
 	[InlineData("$null:true")]
 	[InlineData("$null:")]
-	public async Task Null_is_also_the_one_operator_that_refuses_a_value(string criterion) {
+	public async Task Null_is_the_one_operator_that_refuses_a_value(string criterion) {
 		// The value used to be parsed and then dropped, so `$null:false` selected the rows it says it excludes.
 		// The bare trailing colon was tolerated beside it, which is the same mistake read one character earlier.
 		Assert.Equal("Filter 'discontinuedAt' does not take a value for '$null'.", await Rejects(Query.Filter("discontinuedAt", criterion)));
@@ -89,6 +84,7 @@ public sealed class FilterGrammarTests(SqliteFixture fixture) : IClassFixture<Sq
 
 	[Fact]
 	public async Task Or_joins_criteria_on_one_field() {
+		// One entry per field is how several criteria are expressed: only a field repeated under another key is refused.
 		Assertions.HasIds(await Page(Query.Filter("status", "$eq:Draft", "$or:$eq:Discontinued")), 3, 5, 6);
 	}
 
@@ -101,6 +97,7 @@ public sealed class FilterGrammarTests(SqliteFixture fixture) : IClassFixture<Sq
 	[InlineData("$or:$not:$eq:Active")]
 	[InlineData("$not:$or:$eq:Active")]
 	public async Task Prefixes_may_come_in_either_order(string second) {
+		// Also the guard for refusing a leading connector: that must fire on position, not on the modifier appearing.
 		Assertions.HasIds(await Page(Query.Filter("status", "$eq:Draft", second)), 3, 5, 6);
 	}
 
@@ -149,12 +146,6 @@ public sealed class FilterGrammarTests(SqliteFixture fixture) : IClassFixture<Sq
 	}
 
 	[Fact]
-	public async Task A_connector_still_reads_after_a_negation_on_a_later_criterion() {
-		// Guard for the rejection above: it must fire on position, not on the modifier appearing at all.
-		Assertions.HasIds(await Page(Query.Filter("status", "$eq:Draft", "$not:$or:$eq:Active")), 3, 5, 6);
-	}
-
-	[Fact]
 	public async Task A_list_operator_no_longer_trims_its_entries() {
 
 		// One padding character used to mean two different values: $in trimmed its entries and $eq did not,
@@ -191,12 +182,6 @@ public sealed class FilterGrammarTests(SqliteFixture fixture) : IClassFixture<Sq
 		// Not a regression — a guard. Dropping the split's trim leaves the padding on the entry, and it is the
 		// numeric styles (AllowLeadingWhite / AllowTrailingWhite) that absorb it. Narrow those and this breaks.
 		Assertions.HasIds(await Page(Query.Filter("rank", "$btw:20 , 40")), 2, 3, 4);
-	}
-
-	[Fact]
-	public async Task One_key_per_field_is_still_how_several_criteria_are_expressed() {
-		// The migration the rejection above points at, and proof it rejects duplicates rather than repetition.
-		Assertions.HasIds(await Page(Query.Filter("status", "$eq:Draft", "$or:$eq:Discontinued")), 3, 5, 6);
 	}
 
 	[Theory]

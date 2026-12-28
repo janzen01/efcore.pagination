@@ -29,10 +29,13 @@ public sealed class TestDbContext(DbContextOptions<TestDbContext> options) : DbC
 ///         equality — ordering and ranges use <c>Rank</c>.</item>
 ///     </list>
 /// </remarks>
-public sealed class SqliteFixture : IAsyncLifetime {
+public class SqliteFixture : IAsyncLifetime {
 
 	private SqliteConnection _connection = null!;
 	private DbContextOptions<TestDbContext> _options = null!;
+
+	/// <summary>What the database is seeded with. A derived fixture adds the rows its own tests need.</summary>
+	protected virtual List<Product> Rows => TestData.Products();
 
 	public async ValueTask InitializeAsync() {
 
@@ -44,7 +47,7 @@ public sealed class SqliteFixture : IAsyncLifetime {
 
 		await using var context = CreateContext();
 		await context.Database.EnsureCreatedAsync();
-		context.Products.AddRange(TestData.Products());
+		context.Products.AddRange(Rows);
 		await context.SaveChangesAsync();
 
 	}

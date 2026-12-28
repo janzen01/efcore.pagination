@@ -8,10 +8,10 @@ internal static class PaginateLinkBuilder {
 
 	/// <summary>
 	///     Builds the five links. <paramref name="navigablePages" /> is what <c>first</c> / <c>last</c> / <c>next</c>
-	///     are drawn from — normally equal to <paramref name="totalPages" />, but smaller where the configuration
+	///     are drawn from — normally the total number of pages, but smaller where the configuration
 	///     caps the offset, so a link never points at a page the same config would answer with a 400.
 	/// </summary>
-	public static PaginatedLinks? Build(PaginateLinkContext? context, int currentPage, int totalPages, int navigablePages) {
+	public static PaginatedLinks? Build(PaginateLinkContext? context, int currentPage, int navigablePages) {
 
 		// No context, no links: an envelope with four null strings tells the caller nothing a null does not.
 		if (context is null) return null;
@@ -31,7 +31,7 @@ internal static class PaginateLinkBuilder {
 		return new PaginatedLinks(
 			BuildLink(path, prefix, 1),
 			currentPage > 1 ? BuildLink(path, prefix, currentPage - 1) : null,
-			totalPages > 0 && currentPage < navigablePages ? BuildLink(path, prefix, currentPage + 1) : null,
+			currentPage < navigablePages ? BuildLink(path, prefix, currentPage + 1) : null,
 			BuildLink(path, prefix, lastPage)
 		) {
 			// The requested page, not a clamped one: this echoes the request, so it stays truthful past the last page.

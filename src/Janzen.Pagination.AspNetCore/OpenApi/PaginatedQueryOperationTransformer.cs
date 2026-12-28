@@ -42,7 +42,7 @@ public sealed class PaginatedQueryOperationTransformer : IOpenApiOperationTransf
 	// field regardless of its operator set -- so they are a list of their own rather than three entries appended
 	// to the field's, where the emitted document offered no way to learn where they go. '\n', not
 	// Environment.NewLine: this text lands in a consumer's committed OpenAPI artifact.
-	private readonly static string Modifiers = string.Join('\n', new[] { "$not", "$and", "$or" }.Select(token => $"- `{token}`"));
+	private readonly static string Modifiers = string.Join('\n', new[] { PaginateFilterParser.NotToken, PaginateFilterParser.AndToken, PaginateFilterParser.OrToken }.Select(token => $"- `{token}`"));
 
 	/// <summary>
 	///     Rewrites one operation: a no-op unless the endpoint carries <see cref="PaginatedQueryAttribute" />, otherwise
@@ -349,12 +349,6 @@ public sealed class PaginatedQueryOperationTransformer : IOpenApiOperationTransf
 
 	}
 
-	// The three operators the search-length guards bound on a string field, alongside `search` itself.
-	private static bool IsLengthGuarded(PaginateFilterOperator filterOperator) {
-		return filterOperator is PaginateFilterOperator.ILike or PaginateFilterOperator.StartsWith
-			or PaginateFilterOperator.Contains;
-	}
-
 	private static OpenApiParameter CreateFilterParameter(IPaginateConfig config, PaginateFilterFieldMetadata field, IPaginateLikeStrategy likeStrategy) {
 
 		string operators = string.Join('\n', BuildOperatorTokens(field).Select(token => $"- `{token}`"));
@@ -381,7 +375,7 @@ public sealed class PaginatedQueryOperationTransformer : IOpenApiOperationTransf
 		// with WithMinSearchLength(8) the plain sample would document `$ilike:text`, which the engine answers
 		// with a 400. Repeating the sample keeps it recognisably a sample and keeps the document truthful.
 		string exampleValue = value.Example;
-		if (field.Type == typeof(string) && IsLengthGuarded(exampleOperator)) {
+		if (field.Type == typeof(string) && PaginateFilterParser.IsPatternOperator(exampleOperator)) {
 
 			// The repeat count is computed, not reached by appending in a loop. Ceiling division, one allocation
 			// instead of one per round — and, more to the point, a loop conditioned on a growing length cannot
@@ -414,7 +408,7 @@ public sealed class PaginatedQueryOperationTransformer : IOpenApiOperationTransf
 		// something: at the default MinSearchLength of 1, "between 1 and 256" is a sentence that rules nothing
 		// out, and these descriptions land in a consumer's committed OpenAPI artifact — so every such repository
 		// would take a diff carrying no information. The ceiling always refuses something and is always stated.
-		string patternGuards = field.Type == typeof(string) && field.Operators.Any(IsLengthGuarded)
+		string patternGuards = field.Type == typeof(string) && field.Operators.Any(PaginateFilterParser.IsPatternOperator)
 			? "\n\n`$ilike`, `$sw` and `$contains` values are measured as sent — not trimmed — and "
 				+ (config.MinSearchLength > 1
 					? $"must be between {config.MinSearchLength} and {config.MaxSearchLength} characters"
@@ -468,7 +462,8 @@ public sealed class PaginatedQueryOperationTransformer : IOpenApiOperationTransf
 	private static JsonNode[] BuildSortEnum(IPaginateConfig config) {
 		return [.. config.SortableFields
 			.SelectMany(field => new JsonNode[] {
-				JsonValue.Create($"{field.Name}:ASC"), JsonValue.Create($"{field.Name}:DESC")
+				JsonValue.Create(PaginateExpressionUtils.FormatSort(field.Name, PaginateSortDirection.Asc)),
+				JsonValue.Create(PaginateExpressionUtils.FormatSort(field.Name, PaginateSortDirection.Desc))
 			})
 		];
 	}
@@ -481,7 +476,7 @@ public sealed class PaginatedQueryOperationTransformer : IOpenApiOperationTransf
 		// node, while Add<T> boxes an arbitrary T into a JsonValue and is [RequiresUnreferencedCode] for it. Same
 		// shape as BuildSortEnum above, and the node is a string either way.
 		return [.. config.DefaultSortBy
-			.Select(JsonNode (sort) => JsonValue.Create($"{sort.Field}:{PaginateExpressionUtils.FormatDirection(sort.Direction)}"))
+			.Select(JsonNode (sort) => JsonValue.Create(PaginateExpressionUtils.FormatSort(sort.Field, sort.Direction)))
 		];
 
 	}

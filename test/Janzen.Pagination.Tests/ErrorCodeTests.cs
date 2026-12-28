@@ -152,6 +152,33 @@ public sealed class ErrorCodeTests {
 
 	}
 
+	/// <summary>The OpenAPI document names the bounded operators through <c>IsPatternOperator</c>, so that rule has to be the engine's own.</summary>
+	[Fact]
+	public void The_length_guards_bound_exactly_the_pattern_operators() {
+
+		var operators = Enum.GetValues<PaginateFilterOperator>().Where(filterOperator => filterOperator != PaginateFilterOperator.Null).ToArray();
+		var config = PaginateConfig<Product>.Create(b => b
+			.WithLimits(10, 50)
+			.WithGuards(maxSearchLength: 4)
+			.WithTieBreaker(p => p.Id)
+			.Filterable("name", p => p.Name, operators)
+		);
+
+		Assert.Equal(operators.Where(PaginateFilterParser.IsPatternOperator), operators.Where(IsBounded));
+
+		bool IsBounded(PaginateFilterOperator filterOperator) {
+			string value = filterOperator == PaginateFilterOperator.Between ? "widget,widgets" : "widget";
+			var request = Query.Filter("name", $"{PaginateFilterParser.GetOperatorToken(filterOperator)}:{value}");
+			try {
+				TestData.Products().AsQueryable().ApplyPaginateFilters(request, config);
+				return false;
+			} catch (PaginateQueryException rejection) when (rejection.Code == PaginateQueryError.FilterPatternTooLong) {
+				return true;
+			}
+		}
+
+	}
+
 	[Fact]
 	public async Task The_code_travels_with_the_message_it_belongs_to() {
 		// The prose is still the published contract; the code is additional, not a replacement.

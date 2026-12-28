@@ -80,12 +80,6 @@ public sealed class PerConfigStrategyProvider : IPaginateConfigProvider<Product>
 
 }
 
-/// <summary>A resource with every guard that changes what the document says, all on non-default values.</summary>
-/// <summary>
-///     A string field granting a pattern operator under guards tight enough to bind it: the floor is above the
-///     sample value's length and the ceiling is below the padded one, so both halves of the example rule are
-///     exercised by the same config.
-/// </summary>
 /// <summary>A ceiling tighter than the sample value itself, which no padding path reaches.</summary>
 public sealed class TightCeilingConfigProvider : IPaginateConfigProvider<Product> {
 
@@ -103,6 +97,11 @@ public sealed class TightCeilingConfigProvider : IPaginateConfigProvider<Product
 
 }
 
+/// <summary>
+///     A string field granting a pattern operator under guards tight enough to bind it: the floor is above the
+///     sample value's length and the ceiling is below the padded one, so both halves of the example rule are
+///     exercised by the same config.
+/// </summary>
 public sealed class PatternGuardedConfigProvider : IPaginateConfigProvider<Product> {
 
 	public PaginateConfig<Product> GetConfig() {
@@ -122,6 +121,7 @@ public sealed class PatternGuardedConfigProvider : IPaginateConfigProvider<Produ
 
 }
 
+/// <summary>A resource with every guard that changes what the document says, all on non-default values.</summary>
 public sealed class GuardedConfigProvider : IPaginateConfigProvider<Product> {
 
 	public PaginateConfig<Product> GetConfig() {

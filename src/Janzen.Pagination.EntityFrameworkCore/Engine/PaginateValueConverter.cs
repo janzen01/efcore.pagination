@@ -42,7 +42,7 @@ internal static class PaginateValueConverter {
 	// The exact forms above carry no whitespace of their own, so padding is requested here rather than
 	// inherited from the pattern. It is not universal: the numeric branches get it from NumberStyles.Integer
 	// and NumberStyles.Float, but DateOnly, TimeOnly, and the colon TimeSpan form below parse exact with no
-	// whitespace flag at all, and char compares Length == 1.
+	// whitespace flag at all.
 	private const DateTimeStyles TimestampStyles =
 		DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal | DateTimeStyles.AllowLeadingWhite | DateTimeStyles.AllowTrailingWhite;
 
@@ -53,8 +53,8 @@ internal static class PaginateValueConverter {
 	///     Converts one raw query-string value to <paramref name="targetType" />. Every failure names
 	///     <paramref name="field" /> rather than the CLR type behind it: a type name in a 400 tracks the domain
 	///     model closely enough that probing a few fields reconstructs it, and the field name is the token the
-	///     caller actually sent. <paramref name="database" /> says that the value goes to a relational database,
-	///     which a registered type may want in another form.
+	///     caller actually sent. The caller refuses a blank value first. <paramref name="database" /> says that the
+	///     value goes to a relational database, which a registered type may want in another form.
 	/// </summary>
 	[RequiresUnreferencedCode(PaginateQueryableExtensions.AotIncompatibleMessage)]
 	[RequiresDynamicCode(PaginateQueryableExtensions.AotIncompatibleMessage)]
@@ -63,10 +63,6 @@ internal static class PaginateValueConverter {
 		var type = Nullable.GetUnderlyingType(targetType) ?? targetType;
 
 		if (type == typeof(string)) return value;
-
-		if (string.IsNullOrWhiteSpace(value)) {
-			return Nullable.GetUnderlyingType(targetType) is not null ? null : throw new PaginateQueryException($"Value for '{field}' must not be empty.") { Code = PaginateQueryError.ValueEmpty };
-		}
 
 		// Everything below is reachable by consumer code — a registered parser, or an IParsable<TSelf>.TryParse the
 		// engine found on its own — so the translation guard starts above the registry rather than five lines
@@ -81,7 +77,7 @@ internal static class PaginateValueConverter {
 				// Func<string, object?> invites it, but a parser signals bad input by throwing and null is not an
 				// answer: against a target that cannot hold one it reached Expression.Constant(null, typeof(T)).
 				return custom is null && targetType.IsValueType && Nullable.GetUnderlyingType(targetType) is null
-					? throw new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' is not valid for '{field}'.") { Code = PaginateQueryError.ValueInvalid }
+					? throw InvalidFor(value, field)
 					: custom;
 			}
 
@@ -101,12 +97,12 @@ internal static class PaginateValueConverter {
 			// "no rows match". A value the type cannot hold is the same 400 the integer family already gives.
 			if (type == typeof(float)) {
 				float single = float.Parse(value, NumberStyles.Float, CultureInfo.InvariantCulture);
-				return float.IsFinite(single) ? single : throw new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' is not valid for '{field}'.") { Code = PaginateQueryError.ValueInvalid };
+				return float.IsFinite(single) ? single : throw InvalidFor(value, field);
 			}
 
 			if (type == typeof(double)) {
 				double number = double.Parse(value, NumberStyles.Float, CultureInfo.InvariantCulture);
-				return double.IsFinite(number) ? number : throw new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' is not valid for '{field}'.") { Code = PaginateQueryError.ValueInvalid };
+				return double.IsFinite(number) ? number : throw InvalidFor(value, field);
 			}
 			if (type == typeof(decimal)) return decimal.Parse(value, DecimalStyles, CultureInfo.InvariantCulture);
 			// AssumeUniversal alone reads an offsetless value as UTC and then hands back Kind=Local, which shifts the
@@ -115,13 +111,13 @@ internal static class PaginateValueConverter {
 			if (type == typeof(DateTimeOffset)) {
 				return DateTimeOffset.TryParseExact(value, TimestampFormats, CultureInfo.InvariantCulture, TimestampStyles, out var moment)
 					? moment
-					: throw new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' is not valid for '{field}'.") { Code = PaginateQueryError.ValueInvalid };
+					: throw InvalidFor(value, field);
 			}
 
 			if (type == typeof(DateTime)) {
 				return DateTime.TryParseExact(value, TimestampFormats, CultureInfo.InvariantCulture, TimestampStyles, out var instant)
 					? instant
-					: throw new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' is not valid for '{field}'.") { Code = PaginateQueryError.ValueInvalid };
+					: throw InvalidFor(value, field);
 			}
 			// Exact ISO forms rather than DateOnly.Parse/TimeOnly.Parse, which are lossy in opposite directions:
 			// the BCL reads "2026-01-03T10:00:00" as a DateOnly and throws the time away, and reads the same string
@@ -130,13 +126,13 @@ internal static class PaginateValueConverter {
 			if (type == typeof(DateOnly)) {
 				return DateOnly.TryParseExact(value, DateOnlyFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
 					? date
-					: throw new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' is not valid for '{field}'.") { Code = PaginateQueryError.ValueInvalid };
+					: throw InvalidFor(value, field);
 			}
 
 			if (type == typeof(TimeOnly)) {
 				return TimeOnly.TryParseExact(value, TimeOnlyFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)
 					? time
-					: throw new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' is not valid for '{field}'.") { Code = PaginateQueryError.ValueInvalid };
+					: throw InvalidFor(value, field);
 			}
 			// Two accepted spellings: .NET's own "c" (2:30:00) because that is what a .NET caller types, and ISO-8601
 			// (PT2H30M) because it survives a URL without percent-encoded colons.
@@ -164,10 +160,9 @@ internal static class PaginateValueConverter {
 					out var timeSpan
 				)
 					? timeSpan
-					: throw new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' is not valid for '{field}'.") { Code = PaginateQueryError.ValueInvalid };
+					: throw InvalidFor(value, field);
 
 			}
-			if (type == typeof(char)) return value.Length == 1 ? value[0] : throw new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' is not valid for '{field}'.") { Code = PaginateQueryError.ValueInvalid };
 
 			if (type.IsEnum) {
 
@@ -181,11 +176,11 @@ internal static class PaginateValueConverter {
 				string member = value.Trim();
 
 				if (char.IsAsciiDigit(member[0]) || member[0] is '-' or '+' || member.Contains(',', StringComparison.Ordinal)) {
-					throw new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' is not valid for '{field}'.") { Code = PaginateQueryError.ValueInvalid };
+					throw InvalidFor(value, field);
 				}
 
 				object parsed = Enum.Parse(type, member, true);
-				return Enum.IsDefined(type, parsed) ? parsed : throw new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' is not valid for '{field}'.") { Code = PaginateQueryError.ValueInvalid };
+				return Enum.IsDefined(type, parsed) ? parsed : throw InvalidFor(value, field);
 
 			}
 
@@ -196,7 +191,9 @@ internal static class PaginateValueConverter {
 			if (TryParseParsable(type, value, field, out var parsable)) return parsable;
 
 		} catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException) {
-			throw new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' is not valid for '{field}'.", ex) { Code = PaginateQueryError.ValueInvalid, ValueHadControlCharacters = value.Any(char.IsControl) };
+			var rejection = InvalidFor(value, field, ex);
+			rejection.ValueHadControlCharacters = value.Any(char.IsControl);
+			throw rejection;
 		} catch (PaginateQueryException rejection) {
 			// A registered parser may reject with this type itself, the way the NodaTime ones do.
 			rejection.ValueHadControlCharacters = value.Any(char.IsControl);
@@ -204,9 +201,7 @@ internal static class PaginateValueConverter {
 		}
 
 		// ValueTypeNotSupported, not ValueInvalid: the value was never read. Every route above -- the registry, the
-		// built-in table, IParsable -- declined the field's *type*, so no value could have been converted for it,
-		// which is what that member's own summary describes. It was left unassigned when the unit that introduced
-		// the codes rebased over the unit that rewrote this throw, and the two facts stopped meeting.
+		// built-in table, IParsable -- declined the field's *type*, so no value could have been converted for it.
 		throw new PaginateQueryException($"Filtering values for '{field}' is not supported.") { Code = PaginateQueryError.ValueTypeNotSupported };
 
 	}
@@ -248,7 +243,7 @@ internal static class PaginateValueConverter {
 		// target the caller declared non-nullable. Only reachable for a class-based T; a struct boxes.
 		return T.TryParse(value, CultureInfo.InvariantCulture, out var parsed) && parsed is not null
 			? parsed
-			: throw new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' is not valid for '{field}'.") { Code = PaginateQueryError.ValueInvalid };
+			: throw InvalidFor(value, field);
 	}
 
 	/// <summary>
@@ -264,16 +259,25 @@ internal static class PaginateValueConverter {
 		var datePart = time < 0 ? value.AsSpan() : value.AsSpan(0, time);
 
 		return datePart.ContainsAny('Y', 'M')
-			? throw new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' {invalidClause}: a duration in years or months has no fixed length.") { Code = PaginateQueryError.ValueInvalid }
+			? throw Invalid(value, $"{invalidClause}: a duration in years or months has no fixed length")
 			: XmlConvert.ToTimeSpan(value);
 
 	}
 
 	private static T Parse<T>(string value, TryParse<T> parser, string displayName) {
-		return parser(value, out var parsed)
-			? parsed
-			: throw new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' is not a valid {displayName}.") { Code = PaginateQueryError.ValueInvalid };
+		return parser(value, out var parsed) ? parsed : throw Invalid(value, $"is not a valid {displayName}");
 	}
+
+	/// <summary>
+	///     The rejection of one value: the text the caller sent, bounded by <see cref="PaginateInputGuard.Echo" />,
+	///     then <paramref name="clause" />, which says what is wrong with it. Every message that quotes the value this
+	///     way is built here.
+	/// </summary>
+	internal static PaginateQueryException Invalid(string value, string clause, Exception? cause = null) {
+		return new PaginateQueryException($"Value '{PaginateInputGuard.Echo(value)}' {clause}.", cause!) { Code = PaginateQueryError.ValueInvalid };
+	}
+
+	private static PaginateQueryException InvalidFor(string value, string field, Exception? cause = null) { return Invalid(value, $"is not valid for '{field}'", cause); }
 
 	private delegate bool TryParse<T>(string value, out T result);
 
