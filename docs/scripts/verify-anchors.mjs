@@ -16,9 +16,10 @@
 // is a real page, and the frozen-URL check reads only the READMEs. The reader gets "This page has moved" and a
 // meta refresh to a section overview, from a page that is `noindex` and out of site search.
 //
-// And it fails the build when a built page names an in-site address without a version. Every page is published under its
-// version, and an address without one moves on to the newest: a reader of an older version would leave it without being
-// told, and nothing else notices, because the page they land on exists.
+// And it fails the build when a built page links out of its own version, or to a page that is not there. Every page is
+// published under its version, and an address without one moves on to the newest: a reader of an older version would
+// leave it without being told, and nothing else notices, because the page they land on exists. A page that is not there
+// can come from the navigation, whose links `ignoreDeadLinks` does not see.
 
 import { existsSync, readFileSync } from 'node:fs'
 import { join, dirname, relative, posix } from 'node:path'
@@ -52,14 +53,29 @@ const stubs = redirectStubs(pages)
 
 // An in-site address in a built page, in a link or in the target of a redirect stub, without the site's own prefix.
 const { origin, pathname } = new URL(SITE)
-const ADDRESS = new RegExp(`(?:href="|url=)(?:${RegExp.escape(origin)})?${RegExp.escape(pathname)}([^"#?]*)`, 'g')
+const ADDRESS = new RegExp(
+	`(?:href="|url=)(?:${RegExp.escape(origin)})?${RegExp.escape(pathname.slice(0, -1))}(?:/([^"#?]*))?(?=["#?])`, 'g'
+)
+
+// The two places that lead to another version on purpose: the version menu, and the banner of a prerelease.
+const ACROSS_VERSIONS = /<div class="(?:[^"]*VPVersionSwitcher[\s\S]*?<\/ul>|preview-banner[\s\S]*?<\/div>)/g
 
 // Shared by every version and served from the site root: the icon, and what the build puts in assets/.
 const isFile = (path) => /\.(?!html$)[a-z0-9]+$/i.test(path)
 
+// Why a page of `version` must not name this address, or undefined when it may.
+const wrongAddress = (path, version) => {
+	if (isFile(path)) return undefined
+
+	const [segment] = path.split('/')
+	if (segment !== version) return published.has(segment) ? 'another version' : 'no version'
+
+	return existsSync(join(dist, path, 'index.html')) || existsSync(join(dist, `${path}.html`)) ? undefined : 'no such page in the build'
+}
+
 const broken = []
 const atStub = []
-const unversioned = []
+const misled = []
 let checked = 0
 
 for (const { file, version, address: base } of pages) {
@@ -106,9 +122,11 @@ for (const { file, version, address: base } of pages) {
 	}
 
 	const html = join(dist, base, 'index.html')
+	const own = existsSync(html) ? readFileSync(html, 'utf8').replace(ACROSS_VERSIONS, '') : ''
 
-	for (const [, path] of existsSync(html) ? readFileSync(html, 'utf8').matchAll(ADDRESS) : []) {
-		if (!published.has(path.split('/')[0]) && !isFile(path)) unversioned.push(`${relative(root, file)} -> /${path}`)
+	for (const [, path = ''] of own.matchAll(ADDRESS)) {
+		const reason = wrongAddress(path, version)
+		if (reason) misled.push(`${relative(root, file)} -> /${path}   (${reason})`)
 	}
 
 }
@@ -126,12 +144,13 @@ failOn([
 			'page that holds the content -- the stub is noindex, out of site search, and shows an interstitial.'
 	},
 	{
-		title: 'These built pages name an in-site address without a version, which leads to the newest one:',
-		lines: [...new Set(unversioned)],
-		advice: 'Write it as a root-relative markdown link: those get the version of their page when the site is built.'
+		title: 'These built pages link out of their own version, or to a page that is not there:',
+		lines: [...new Set(misled)],
+		advice: 'Write the link root-relative and without a version (`/guide/`): it gets the version of its page when the\n' +
+			'site is built. A page that is not there and no text links is in the navigation.'
 	}
 ])
 
 console.log(
-	`All ${checked} anchor links resolve to a heading, no link lands on a redirect stub, and every in-site address names a version.`
+	`All ${checked} anchor links resolve to a heading, no link lands on a redirect stub, and every in-site link stays in its version.`
 )

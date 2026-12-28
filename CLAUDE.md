@@ -154,8 +154,9 @@ replaces `defineConfig`, serves `docs/src` at `/<current>/`, and serves every su
   version in front of the first two while the site is built, and `transformPageData` in `config.mts` does it for the
   stubs, which the plugin does not touch. An address that slips through **is not a dead link** — it opens the same page
   of the newest line — so `ignoreDeadLinks` is satisfied. `verify-anchors.mjs` is what refuses it: it reads every
-  in-site `href` and refresh target out of the built pages and fails on one that names no version. The site's own
-  absolute URL (`https://janzen01.github.io/…`) is such a leak too: the plugin leaves it alone.
+  in-site `href` and refresh target out of the built pages and fails on one that names no version, another version, or a
+  page that is not there. Only the version menu and the preview banner may lead to another version. The site's own
+  absolute URL (`https://janzen01.github.io/…`) is refused too: the plugin leaves it alone.
 - **Every page of the current line is published twice**: at `/<current>/…` and, by `publishUnversioned` in
   `scripts/site.mjs` from `buildEnd`, at the same address without the version. The READMEs and project links of the
   10.0.x packages name those, and so does the root README. The copy moves the address bar to the versioned address
@@ -221,7 +222,7 @@ replaces `defineConfig`, serves `docs/src` at `/<current>/`, and serves every su
   see; unguarded it surfaced as a raw ENOENT stack from the summary walk. `v10.0.0` is a real instance — it
   predates this site — and the release checklist invites adding older lines.
 - **`verify-anchors.mjs` walks the archive too**, each page under its version's address. That catches a broken fragment
-  or a link into a stub inside an archived page, besides an address without a version.
+  or a link into a stub inside an archived page, besides a link that leaves its version.
 - **`srcDir` must stay absent from `config.mts`.** The plugin reads it as the root *containing* `sources` and
   `archive`, so the old `srcDir: './src'` sent it looking for `docs/src/src` and threw at startup. Two things
   follow from docs/ being the source root instead. **`srcExclude` is rooted there and every entry earns its
@@ -255,8 +256,8 @@ replaces `defineConfig`, serves `docs/src` at `/<current>/`, and serves every su
   flagged `skipVersioning` alone, so a rewrite would publish `/v10.1.x/v10.1.x/…`. A nav is keyed by the
   **bare** segment (`'v10.1.x'`) — `'/v10.1.x/'` silently falls back to the root nav, which is the current line's.
   And every nav carries its own `VersionSwitcher`, because a version's own nav replaces the root one whole. A tag
-  without the file (`v10.1.1` and older) gets the root navigation, which is what it
-  was built with. Verified by editing one archived copy's label and building: only that version showed it.
+  without the file (`v10.1.1` and older) gets the current navigation without the pages it does not have. Verified by
+  editing one archived copy's label and building: only that version showed it.
   The root file is imported by `config.mts`, so editing it restarts the dev server. Check `.dist` for `//`
   in an href after touching it.
 - **Every version indexes itself, and `search` carries no options at all.** The plugin gives each version its own

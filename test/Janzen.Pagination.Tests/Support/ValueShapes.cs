@@ -301,10 +301,10 @@ public sealed class ValueShapeFixture : IAsyncLifetime {
 
 	}
 
-	/// <summary>The composed statement on one of the two database legs, without the parameter listing in front of it.</summary>
+	/// <summary>The composed statement on one of the two database legs, without the parameter listing in front of it. EF Core ends its lines the way the platform does.</summary>
 	public string Statement(ShapeLeg leg, PaginateConfig<ValueShape> config, PaginateQuery request) {
 		using var context = CreateContext(leg);
-		string sql = context.Shapes.ApplyPaginateFilters(request, config).Query.ToQueryString();
+		string sql = context.Shapes.ApplyPaginateFilters(request, config).Query.ToQueryString().ReplaceLineEndings("\n");
 		return sql[sql.IndexOf("SELECT", StringComparison.Ordinal)..];
 	}
 

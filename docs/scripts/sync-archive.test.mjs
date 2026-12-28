@@ -221,11 +221,25 @@ test('each archived version keeps its own navigation, keyed the way the plugin r
 	assert.equal(nav[SEGMENT][0].link, '/guide/')
 })
 
-test('a version without a navigation file has none, so the plugin falls back to the root one', () => scratch((root) => {
-	assert.equal(navigationIn(root), undefined)
+test('a version without a navigation file gets the current one, without the pages it does not have', () => scratch((root) => {
+	const guide = { text: 'Guide', link: '/guide/' }
+	const added = { text: 'Added later', link: '/guide/added/' }
+	const external = { text: 'NuGet', link: 'https://www.nuget.org/' }
+	const current = {
+		nav: [added, { text: 'Menu', items: [guide, added] }, external],
+		sidebar: { '/guide/': [{ text: 'Guide', items: [guide, added] }] }
+	}
+
+	mkdirSync(join(root, 'guide'))
+	writeFileSync(join(root, 'guide', 'index.md'), '# Guide')
+
+	assert.deepEqual(navigationIn(root, current), {
+		nav: [{ text: 'Menu', items: [guide] }, external],
+		sidebar: { '/guide/': [{ text: 'Guide', items: [guide] }] }
+	})
 
 	writeFileSync(join(root, NAVIGATION), JSON.stringify({ nav: [], sidebar: {} }))
-	assert.deepEqual(navigationIn(root), { nav: [], sidebar: {} })
+	assert.deepEqual(navigationIn(root, current), { nav: [], sidebar: {} })
 }))
 
 test('a line is archived from its newest stable release, or its newest prerelease until it has one', () => {

@@ -52,9 +52,7 @@ const versionSwitcher = {
 
 const navigation = versionedNavigation(
     rootNavigation,
-    archived
-        .map((segment) => [segment, navigationIn(join(docs, 'archive', segment))] as const)
-        .filter(([, own]) => own !== undefined),
+    archived.map((segment) => [segment, navigationIn(join(docs, 'archive', segment), rootNavigation)] as const),
     versionSwitcher
 )
 
@@ -93,7 +91,7 @@ const config = defineVersionedConfig({
     // `.dist` and `.vitepress/cache` are inside the source root for the same reason, and nothing else covers
     // them -- VitePress's own default ignores `**/node_modules/**` and `**/dist/**`, and this output directory
     // is `.dist`. They hold no markdown today; one `.md` left in `src/public/` would be copied into `.dist`
-    // by a build and become a page at the site root on the next one, archived under every version with it.
+    // by a build and become a page at the site root on the next one.
     srcExclude: ['*.md', '.dist', '.vitepress/cache'],
 
     // GitHub Pages serves /foo from foo.html without a redirect, so extension-less links are safe here.

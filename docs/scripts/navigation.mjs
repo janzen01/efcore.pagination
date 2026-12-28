@@ -4,18 +4,28 @@
 // sidebar served every version, so the first page the newest line added, renamed or dropped would have
 // shown up -- or gone missing -- in every older copy too.
 //
-// A tag from before this file existed (v10.1.1 and older) simply has no copy, and the plugin falls back to
-// the root navigation for it, which is exactly what those versions were built with.
+// A tag from before this file existed (v10.1.1 and older) has no copy. It gets the current navigation without the
+// pages it does not have.
 
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export const NAVIGATION = 'navigation.json'
 
-// The navigation a directory carries, or undefined when it has none.
-export function navigationIn(directory) {
+// The items whose page the directory has. An item without a link is a group, and an external link always stays.
+const present = (items, directory) => items
+	.filter(({ link }) => !link?.startsWith('/') || existsSync(join(directory, link, 'index.md')))
+	.map((item) => item.items ? { ...item, items: present(item.items, directory) } : item)
+
+// The navigation a directory carries, or what `root` offers of the pages in it.
+export function navigationIn(directory, root) {
 	const file = join(directory, NAVIGATION)
-	return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined
+	if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'))
+
+	return {
+		nav: present(root.nav, directory),
+		sidebar: Object.fromEntries(Object.entries(root.sidebar).map(([path, groups]) => [path, present(groups, directory)]))
+	}
 }
 
 // Keyed the way @viteplus/versions reads it: `nav` by locale -- 'root', or the bare segment, since a key

@@ -207,22 +207,33 @@ test('a broken fragment inside an archived version fails', () => {
 		'-> /v1.0.x/b/#current   (page exists, heading does not)', '-> ../b/#current   (page exists, heading does not)',
 		'-> /b/#current   (page exists, heading does not)'
 	)
-	passes(anchors({ ...site, 'docs/archive/v1.0.x/a/index.md': `[b](/${current}/b/#current)` }), 'All 2 anchor links')
 })
 
-test('a built page that names an in-site address without a version fails', () => {
+test('a built page that links out of its version, or to a page that is not there, fails', () => {
 	const pageWith = (html) => anchors({ ...site, 'docs/archive/v1.0.x/a/index.md': '# A', [built('v1.0.x', 'a')]: html })
+	const base = '/efcore.pagination'
 
-	for (const html of [
-		'<a href="/efcore.pagination/b/">b</a>', `<a href="${SITE}b/#shared">b</a>`,
-		'<meta http-equiv="refresh" content="0; url=/efcore.pagination/b/">'
+	for (const [html, reported] of [
+		[`<a href="${base}/b/">b</a>`, '/b/   (no version)'],
+		[`<a href="${SITE}b/#shared">b</a>`, '/b/   (no version)'],
+		[`<a href="${SITE.slice(0, -1)}">site</a>`, '/   (no version)'],
+		[`<meta http-equiv="refresh" content="0; url=${base}/b/">`, '/b/   (no version)'],
+		[`<a href="${base}/${current}/b/">b</a>`, `/${current}/b/   (another version)`],
+		[`<a href="${SITE}${current}/b/">b</a>`, `/${current}/b/   (another version)`],
+		[`<a href="${base}/v1.0.x/gone/">gone</a>`, '/v1.0.x/gone/   (no such page in the build)']
 	]) {
-		fails(pageWith(html), 'name an in-site address without a version', 'archive/v1.0.x/a/index.md -> /b/')
+		fails(pageWith(html), 'link out of their own version', `archive/v1.0.x/a/index.md -> ${reported}`)
 	}
 
+	// The version menu and the banner of a prerelease lead to another version on purpose, and what follows them does not.
+	const menu = `<div class="VPFlyout VPVersionSwitcher"><ul><a href="${base}/${current}/a/index">menu</a></ul></div>`
+	const banner = `<div class="preview-banner">stable: <a href="${base}/${current}/">stable</a></div>`
+
 	passes(pageWith(
-		`<link href="/efcore.pagination/icon.svg"><link href="/efcore.pagination/assets/style.abc.css"><a href="${SITE}v1.0.x/b/">b</a>`
+		`${menu}${banner}<link href="${base}/icon.svg"><link href="${base}/assets/style.abc.css"><a href="${SITE}v1.0.x/b/">b</a>` +
+		`<a href="${base}/v1.0.x/b/index#shared">b</a><a href="https://github.com/janzen01${base}">code</a>`
 	))
+	fails(pageWith(`${menu}${banner}<a href="${base}/${current}/b/">b</a>`), `/${current}/b/   (another version)`)
 })
 
 test('an external link with a fragment is ignored', () => {
