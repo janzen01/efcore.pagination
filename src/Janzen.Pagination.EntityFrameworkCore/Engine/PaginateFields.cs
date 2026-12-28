@@ -44,6 +44,8 @@ internal abstract class PaginateFilterField(
 
 	private readonly static MethodInfo ObjectEqualsMethod = typeof(object).GetMethod(nameof(Equals), [typeof(object)])!;
 
+	private readonly static MethodInfo NullSafeEqualsMethod = typeof(object).GetMethod(nameof(Equals), [typeof(object), typeof(object)])!;
+
 	// The range branch below is reached for exactly two types, so these are two process constants rather than a
 	// per-criterion name lookup.
 	private readonly static MethodInfo StringCompareToMethod = typeof(string).GetMethod(nameof(IComparable.CompareTo), [typeof(string)])!;
@@ -155,14 +157,22 @@ internal abstract class PaginateFilterField(
 	///     use: a plain <c>struct</c> registered through <c>PaginateTypeSupport</c> declares no <c>op_Equality</c>,
 	///     and <see cref="Expression.Equal(Expression, Expression)" /> answers that with an
 	///     <see cref="InvalidOperationException" />. Such a type is compared through <see cref="object.Equals(object)" />
-	///     instead, which every type has and which EF Core translates to the same <c>col = @p</c>.
+	///     instead, which every type has and which EF Core translates to the same <c>col = @p</c>. For a class without
+	///     one the factory compares references, which no parsed value passes, so in memory it takes the same way.
 	/// </summary>
 	private Expression BuildEqualityExpression(Expression valueExpression, string value, PaginateExpressionContext context) {
+
+		if (IsWrittenTwoWays(valueExpression.Type, context)) return BuildMembership(valueExpression, [value], context);
 
 		var constant = ConvertValue(value, valueExpression.Type, context);
 
 		try {
-			return Expression.Equal(valueExpression, constant);
+
+			var equal = Expression.Equal(valueExpression, constant);
+			bool comparesReferences = equal.Method is null && !valueExpression.Type.IsValueType;
+
+			return context.InMemory && comparesReferences ? Expression.Call(NullSafeEqualsMethod, valueExpression, constant) : equal;
+
 		} catch (InvalidOperationException) {
 			return Expression.Call(valueExpression, ObjectEqualsMethod, Expression.Convert(constant, typeof(object)));
 		}
@@ -183,29 +193,32 @@ internal abstract class PaginateFilterField(
 		return Expression.Equal(valueExpression, Expression.Constant(null, valueExpression.Type));
 	}
 
-	private MethodCallExpression BuildInExpression(Expression valueExpression, string value, PaginateExpressionContext context, int maxFilterValues) {
+	private Expression BuildInExpression(Expression valueExpression, string value, PaginateExpressionContext context, int maxFilterValues) {
 
 		string[] values = SplitValueList(value, maxFilterValues);
 		if (values.Length == 0) throw new PaginateQueryException($"Filter '{Name}' requires at least one '$in' value.") { Code = PaginateQueryError.FilterValueCountInvalid };
 
+		return BuildMembership(valueExpression, values, context);
+
+	}
+
+	/// <summary>
+	///     Whether the value is one of <paramref name="values" />, sent as one parameter that holds the whole list. A type
+	///     <see cref="IsWrittenTwoWays" /> names is compared with a parameter per value as well.
+	/// </summary>
+	private Expression BuildMembership(Expression valueExpression, string[] values, PaginateExpressionContext context) {
+
 		var valueType = valueExpression.Type;
 		var containsMethod = EnumerableContainsMethod.MakeGenericMethod(valueType);
-		Expression valuesExpression;
 
-		// A time compared with a column takes one parameter per value. EF Core writes a scalar parameter the way it writes
-		// the column, but on SQLite the JSON of a collection parameter can hold another text: 10:30:00.0000000 for a
-		// TimeOnly the column holds as 10:30:00, 1:00:00 for a TimeSpan it holds as 01:00:00. A bare parameter is the
-		// element of a stored collection itself (FilterableMany over p.Times, t => t), which SQLite reads out of JSON, as
-		// it does the Value or a cast of one. Everything else is taken for a column.
-		if (context.UseDatabaseFunctions && IsTime(Nullable.GetUnderlyingType(valueType) ?? valueType) && Unwrap(valueExpression) is not ParameterExpression) {
-			valuesExpression = Expression.NewArrayInit(valueType, values.Select(item => ConvertValue(item, valueType, context)));
-		} else {
-			var converted = Array.CreateInstance(valueType, values.Length);
-			for (int i = 0; i < values.Length; i++) converted.SetValue(ConvertRawValue(values[i], valueType, context), i);
-			valuesExpression = ToConstant(converted, converted.GetType(), context);
-		}
+		var converted = Array.CreateInstance(valueType, values.Length);
+		for (int i = 0; i < values.Length; i++) converted.SetValue(ConvertRawValue(values[i], valueType, context), i);
 
-		return Expression.Call(containsMethod, valuesExpression, valueExpression);
+		var inList = Expression.Call(containsMethod, ToConstant(converted, converted.GetType(), context), valueExpression);
+		if (!IsWrittenTwoWays(valueType, context)) return inList;
+
+		var each = converted.Cast<object?>().Select(item => ToConstant(item, valueType, context));
+		return Expression.OrElse(Expression.Call(containsMethod, Expression.NewArrayInit(valueType, each), valueExpression), inList);
 
 	}
 
@@ -392,16 +405,17 @@ internal abstract class PaginateFilterField(
 		return values.Length > maxFilterValues ? throw new PaginateQueryException($"Filter '{Name}' accepts at most {maxFilterValues} values.") { Code = PaginateQueryError.TooManyFilterValues } : values;
 	}
 
-	/// <summary>The expression below any casts and any <c>Value</c> of a nullable, in whichever order they are nested.</summary>
-	private static Expression Unwrap(Expression expression) {
-		return expression switch {
-			UnaryExpression { NodeType: System.Linq.Expressions.ExpressionType.Convert } cast => Unwrap(cast.Operand),
-			MemberExpression { Member.Name: "Value", Expression: { } owner } when Nullable.GetUnderlyingType(owner.Type) is not null => Unwrap(owner),
-			_ => expression
-		};
-	}
+	// EF Core's SQLite provider writes some values of these types into JSON in another form than into a column: a TimeOnly
+	// of 10:30:00 becomes 10:30:00.0000000, and a float of 0.1 is 0.10000000149011612 in a column. A list parameter is
+	// JSON, as a stored collection and an owned document are, while a parameter of one value is written like a column.
+	// The engine cannot tell where a value comes from, so it is compared with both forms. The one value that then finds
+	// another is a ulong above long.MaxValue held in JSON, which SQLite reads as a floating-point number.
+	private static bool IsWrittenTwoWays(Type type, PaginateExpressionContext context) {
+		if (!context.UseDatabaseFunctions || !context.MayBeSqlite) return false;
 
-	private static bool IsTime(Type type) { return type == typeof(TimeOnly) || type == typeof(TimeSpan); }
+		var core = Nullable.GetUnderlyingType(type) ?? type;
+		return core == typeof(TimeOnly) || core == typeof(TimeSpan) || core == typeof(float) || core == typeof(double) || core == typeof(ulong);
+	}
 
 	private static Type? GetEnumerableElementType(Type type) {
 

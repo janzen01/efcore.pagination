@@ -7,7 +7,6 @@ docs/*
 !docs/.vitepress/
 !docs/scripts/
 !docs/package.json
-!docs/.npmrc
 !docs/pnpm-lock.yaml
 
 # Build output and tooling, which the site does not ship.
@@ -51,8 +50,7 @@ secrets.json
 *.key
 id_rsa
 id_ed25519
-# Root only: docs/.npmrc is part of the site and holds no credential.
-/.npmrc
+.npmrc
 
 # Codex hooks
 **/.codex/hooks.json

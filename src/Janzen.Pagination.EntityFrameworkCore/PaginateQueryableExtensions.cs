@@ -321,15 +321,15 @@ public static class PaginateQueryableExtensions {
 	// The type mapping source is the provider's own class, or one a consumer derived from it, so its namespace names the
 	// provider. A query that does not lead to one (a scalar SqlQuery, a mapped table-valued function) counts as SQL
 	// Server: a missing escape hands the caller a live wildcard, while a spare one is a literal on every provider that
-	// does not refuse it.
-	internal static bool MayBeSqlServer(Expression expression) {
+	// does not refuse it. It counts as SQLite too, where the second form of a value is one the database does not find.
+	internal static bool MayBe(string provider, Expression expression) {
 
 		while (expression is MethodCallExpression { Arguments: [var source, ..] }) expression = source;
 
 		if (expression is not EntityQueryRootExpression { EntityType.Model.ModelDependencies: { } dependencies }) return true;
 
 		for (var type = dependencies.TypeMappingSource.GetType(); type is not null; type = type.BaseType) {
-			if (type.Namespace?.Contains("SqlServer", StringComparison.Ordinal) == true) return true;
+			if (type.Namespace?.Contains(provider, StringComparison.Ordinal) == true) return true;
 		}
 
 		return false;
@@ -414,7 +414,7 @@ public static class PaginateQueryableExtensions {
 		bool useDatabaseFunctions = UseDatabaseFunctions(source.Provider);
 		// Resolved per query, so a configuration naming its own strategy is unaffected by whatever the last
 		// AddPagination callback wrote to the process-wide static -- which is how one process serves two providers.
-		var context = new PaginateExpressionContext(useDatabaseFunctions, IsInMemory(source.Provider), config.LikeStrategy ?? PaginateLikeDefaults.Strategy, config.MinSearchLength, config.MaxSearchLength, IsNonRelational(source.Expression), MayBeSqlServer(source.Expression));
+		var context = new PaginateExpressionContext(useDatabaseFunctions, IsInMemory(source.Provider), config.LikeStrategy ?? PaginateLikeDefaults.Strategy, config.MinSearchLength, config.MaxSearchLength, IsNonRelational(source.Expression), MayBe("SqlServer", source.Expression), MayBe("Sqlite", source.Expression));
 
 		// Trimmed once, for the guards, the query, and the echo alike, so all three speak of the term that is actually
 		// searched for: a three-space-padded "a" must not satisfy a minimum of 3. A whitespace-only term runs no

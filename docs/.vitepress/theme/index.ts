@@ -9,13 +9,15 @@ import {
 
 import '@nolebase/vitepress-plugin-enhanced-readabilities/client/style.css'
 
+import VersionSwitcher from '@viteplus/versions/components/version-switcher.component.vue'
+
+import MermaidDiagram from './components/MermaidDiagram.vue'
 import PreviewBanner from './components/PreviewBanner.vue'
-import VersionSwitcher from './components/VersionSwitcher.vue'
 
 import './mermaid.css'
 
-// The default theme, plus the stylesheet next to this file. vitepress-plugin-mermaid registers its
-// component through a Vite alias rather than through the theme, so extending here does not disturb it.
+// The default theme, plus the stylesheet next to this file and the components below. MermaidDiagram is what the
+// markdown rule in config.mts turns a ```mermaid block into.
 //
 // Nolebase enhanced-readabilities adds a reading-preferences menu: Layout Switch, which lets a reader
 // widen the content to full width -- worth having on a reference site whose pages carry wide SQL blocks
@@ -23,12 +25,10 @@ import './mermaid.css'
 // per-reader and persisted client-side; nothing about the published pages changes.
 //
 // VersionSwitcher is referenced by name from the nav in config.mts (`{ component: 'VersionSwitcher' }`), which
-// is why it has to be registered globally here rather than imported where it is used. It is our own copy of
-// @viteplus/versions' component rather than the packaged one: the ordering and the labels are not
-// configurable there. See the header of that file.
+// is why it has to be registered globally here rather than imported where it is used.
 //
 // PreviewBanner sits above the content of every page -- the doc layout and the home layout each have their own
-// slot for it -- and renders only at the root while the newest release is a prerelease.
+// slot for it -- and renders only in the current line while its release is a prerelease.
 export default {
     extends: DefaultTheme,
     Layout: () =>
@@ -39,6 +39,7 @@ export default {
             'home-hero-before': () => h(PreviewBanner)
         }),
     enhanceApp: ({ app }) => {
+        app.component('MermaidDiagram', MermaidDiagram)
         app.component('VersionSwitcher', VersionSwitcher)
     }
 }

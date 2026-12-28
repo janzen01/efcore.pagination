@@ -59,36 +59,37 @@ and one plan-cache entry serve every cardinality. That is deliberate and is not 
 one statement per distinct list length instead. The emitted shape is `col = ANY(@p)` on PostgreSQL and
 `col IN (SELECT value FROM json_each(@p))` on SQLite, identical at 3, 30, and 100 values.
 
-`$in` over `TimeOnly` and `TimeSpan` is the exception. It sends **each value as a parameter of its own**
-(`col IN (@p, @p1)`), so there the SQL text does follow the length of the list, and every value counts against the
-provider's own limit on parameters. The reason is EF Core's SQLite provider, which writes some times differently into
-the JSON of a collection parameter than into a column, so the two do not compare equal. A `TimeOnly` on a whole second
-is `10:30:00` in the column and `10:30:00.0000000` in the JSON. A `TimeSpan` differs when it is under ten hours
-(`01:00:00` and `1:00:00`), a day or longer (`1.12:00:00` and `1:12:00:00`), or has a fraction of fewer than seven
-digits (`11:00:00.5000000` and `11:00:00.5`).
+On SQLite, `$eq` and `$in` over `TimeOnly`, `TimeSpan`, `float`, `double`, and `ulong` are the exception. EF Core's
+SQLite provider writes some of these values differently into JSON than into a column, so the two do not compare equal,
+and a list parameter, a stored collection, and an owned document are all JSON. The engine cannot tell where a value
+comes from, so there it compares the value with both forms:
+
+```sql
+WHERE "p"."OpensAt" IN (@p, @p1) OR "p"."OpensAt" IN (SELECT "p0"."value" FROM json_each(@p2) AS "p0")
+```
+
+`$eq` sends the same statement for its one value. The SQL text then does follow the length of the list, and every value
+counts against the [32 766 parameters](https://www.sqlite.org/limits.html#max_variable_number) SQLite takes in a
+statement. An index on the column serves both halves. The values written in two ways are:
+
+- a `TimeOnly` on a whole second: `10:30:00` in the column and `10:30:00.0000000` in JSON;
+- a `TimeSpan` under ten hours (`01:00:00` and `1:00:00`), a day or longer (`1.12:00:00` and `1:12:00:00`), or with a
+  fraction of fewer than seven digits (`11:00:00.5000000` and `11:00:00.5`);
+- a `float` that gains digits when the column widens it, such as `0.1`;
+- a `double` between 2^53 and 1e17 that JSON can hold as a different integer;
+- a `ulong` above `long.MaxValue`. SQLite reads one out of JSON as a floating-point number, so in a stored collection or
+  an owned document its nearest neighbors are found with it.
 
 What is left on SQLite, where an operator misses a value the row does hold:
 
-- `$in` over a `float`, `double`, or `ulong` column still sends one parameter, and misses a `float` that gains digits
-  when the column widens it, such as `0.1`, a `double` between 2^53 and 1e17 that JSON can hold as a different integer,
-  and a `ulong` above `long.MaxValue`. `$eq` finds them.
-- `$in` over a type of your own converted to one of those three, or to one of the two time types, sends one parameter as
-  well, because the engine does not see the conversion. It misses the same values, the times above included. `$eq`
-  finds them.
-- `$contains` over a stored collection of any of these types, `TimeOnly` and `TimeSpan` included (`r => r.Times`), over
-  a query on one (`r => r.Times.Distinct()`, `r => r.Times.Where(…)`), or over a projection of an owned collection
-  mapped to JSON compares each value with JSON, and misses the same values. Over values projected from a navigation
+- `$eq` and `$in` over a type of your own converted to one of these five, because the engine does not see the
+  conversion. `$in` misses the values above in a column, and `$eq` misses them in JSON.
+- `$contains` over a stored collection of any of these types (`r => r.Times`), over a query on one
+  (`r => r.Times.Distinct()`, `r => r.Times.Where(…)`), or over a projection of an owned collection mapped to JSON
+  compares each value with JSON, and misses the same values. Over values projected from a navigation
   (`r => r.Slots.Select(s => s.StartsAt)`) it compares them with the column and finds them.
-- A time inside an owned or complex type mapped to JSON, or computed from a stored collection
-  (`r => r.Times.Max()`): the engine cannot tell it from a column, so neither `$eq` nor `$in` finds one of the times
-  above.
-- `$eq` on an element of a stored collection of times (`FilterableMany("at", r => r.Times, t => t, …)`) does not find
-  them either. `$in` does.
-- `FilterableMany` over a projection with the element itself, or a cast of it, as the value
-  (`r => r.Slots.Select(s => s.StartsAt), t => t`): `$in` takes it for a stored collection and misses the times above.
-  Select from the navigation instead: `r => r.Slots, s => s.StartsAt`.
-- A query whose element is the time itself (a `PaginateConfig<TimeOnly>` over `db.Slots.Select(s => s.StartsAt)`):
-  `$in` misses them for the same reason, and `$eq` finds them.
+- A range over a `TimeOnly` held in JSON takes the row at the bound itself for a later one: `$lte:10:30:00` misses
+  10:30:00, and `$gt:10:30:00` finds it.
 
 PostgreSQL has a case of its own: `$contains` over a list of `TimeOnly` inside an owned or complex type mapped to
 `jsonb` finds none of its values. The document holds `10:30:00.0000000`, and the value it is compared with is written

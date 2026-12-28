@@ -234,7 +234,7 @@ public sealed class RejectionLogTests {
 		Assert.Equal(LogLevel.Warning, entry.Level);
 		Assert.Equal(2, entry.Event.Id);
 		Assert.Equal("ValueTypeNotSupported", entry.Event.Name);
-		Assert.Equal("Filtering values for 'tags' is not supported. The field is declared filterable, but nothing can parse its type.", entry.Message);
+		Assert.Equal("Filtering values for 'tags' is not supported. The field is declared filterable, but no registered or built-in parser accepts the type this operator needs.", entry.Message);
 		Assert.Null(entry.Exception);
 
 	}
