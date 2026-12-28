@@ -26,10 +26,16 @@ public abstract class PaginateLikeStrategyBase(MethodInfo likeMethod) : IPaginat
 
 	private readonly static ConstantExpression Escape = Expression.Constant(PaginateLikeDefaults.EscapeCharacter);
 
-	/// <inheritdoc />
+	/// <summary>
+	///     The operator generated documentation shows for a field under this strategy, or <see langword="null" /> for no
+	///     preference; see <see cref="IPaginateLikeStrategy.PreferredExampleOperator" />.
+	/// </summary>
 	public abstract PaginateFilterOperator? PreferredExampleOperator { get; }
 
-	/// <inheritdoc />
+	/// <summary>
+	///     Calls the strategy's <c>EF.Functions</c> method on <paramref name="value" /> and <paramref name="pattern" />,
+	///     with <see cref="PaginateLikeDefaults.EscapeCharacter" /> as its escape character.
+	/// </summary>
 	public Expression BuildLike(Expression value, Expression pattern) { return Expression.Call(likeMethod, Functions, value, pattern, Escape); }
 
 }

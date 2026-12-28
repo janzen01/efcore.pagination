@@ -170,4 +170,23 @@ public sealed class ProjectionTests(SqliteFixture fixture) : IClassFixture<Sqlit
 
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task Select_leaves_the_entities_its_selector_returns_tracked(bool postMapped) {
+
+		await using var context = fixture.CreateContext();
+		var products = context.Products.AsTracking();
+		var request = Query.Filter("id", "$in:1,2");
+
+		var page = postMapped
+			? await products.PageSelectMapAsync(request, p => p, p => p)
+			: await products.PageSelectAsync(request, p => p);
+
+		// The counterpart of the test above: these two read the query as the caller composed it, so an entity handed
+		// back can be changed and saved. Reading them untracked would drop such a change without a word.
+		Assert.Equal(page.Items, context.ChangeTracker.Entries<Product>().Select(entry => entry.Entity).OrderBy(p => p.Id));
+
+	}
+
 }

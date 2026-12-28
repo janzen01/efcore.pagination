@@ -11,6 +11,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { SITE } from './site.mjs'
+
 // Runs a script against a tree given as `path -> contents`, its docs root being the tree's `docs`.
 const run = (script, files) => {
 	using root = mkdtempDisposableSync(join(tmpdir(), 'janzen-verify-'))
@@ -42,8 +44,6 @@ const fails = ({ status, output }, ...expected) => {
 	assert.doesNotMatch(output, /^ +at /m)
 	for (const text of expected) assert.ok(output.includes(text), `"${text}" is not in:\n${output}`)
 }
-
-const SITE = 'https://janzen01.github.io/efcore.pagination/'
 
 const frozenUrls = (files) => run('./verify-frozen-urls.mjs', files)
 
@@ -133,6 +133,21 @@ test('a redirect stub has to point at a page that is built', () => {
 
 	fails(stubTo('integrations/gone/'), 'did not publish', '/efcore.pagination/integrations/gone/')
 	passes(stubTo('integrations/aspnetcore/'))
+})
+
+test('one run reports everything that is wrong', () => {
+	const { [pageAt('guide/recipes/')]: page, ...rest } = complete
+	const [address, anchor] = headings[0]
+	const result = frozenUrls({
+		...rest,
+		'README.md': `[guide](${SITE}guide)`,
+		[pageAt(address)]: '<meta http-equiv="refresh" content="0; url=/efcore.pagination/gone/">'
+	})
+
+	fails(
+		result, 'not page addresses', `${SITE}guide/recipes/ `, `${address}   ->   /efcore.pagination/gone/`,
+		`${SITE}${address}#${anchor} `
+	)
 })
 
 const anchors = (files) => run('./verify-anchors.mjs', files)

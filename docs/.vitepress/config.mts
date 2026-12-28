@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { resolve, sep } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'vite'
 import { defineVersionedConfig } from '@viteplus/versions'
@@ -8,6 +8,7 @@ import type { DefaultTheme } from 'vitepress'
 import { withMermaid } from 'vitepress-plugin-mermaid'
 import rootNavigation from '../src/navigation.json' with { type: 'json' }
 import { navigationIn, versionedNavigation } from '../scripts/navigation.mjs'
+import { archivedVersions, BASE, pagesOf, redirectStubs, SITE } from '../scripts/site.mjs'
 import { versions, WORKING_TREE } from '../scripts/sync-archive.mjs'
 
 // Dev only. scripts/sync-archive.mjs runs once before `vitepress dev`, which left the newest line's copy
@@ -72,10 +73,8 @@ const syncArchiveOnEdit: Plugin = {
 // Every released line is served from its own copy under docs/archive/<segment>/, generated before the build by
 // scripts/sync-archive.mjs. The plugin discovers them by reading that directory, and the directory name is the
 // URL segment verbatim -- so this list is also what distinguishes an archived locale from a real one below.
-const archiveDir = new URL('../archive/', import.meta.url)
-const archived = existsSync(archiveDir)
-    ? readdirSync(archiveDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name)
-    : []
+const docs = fileURLToPath(new URL('..', import.meta.url))
+const archived = archivedVersions(docs)
 
 // Which release this build is, for the preview banner and the version menu (theme/components). The working-tree
 // line is the one at the root; the next manifest entry is the newest line before it, which a preview points
@@ -87,14 +86,6 @@ const release = {
     prerelease: version.includes('-'),
     stable: versions.find((entry) => entry.ref !== WORKING_TREE)?.segment
 }
-
-// The published origin, in one place. It is the canonical href, the sitemap hostname, and -- as its path --
-// the `base` every built URL carries and the prefix on the favicon. Those were four literals before, so a
-// custom domain or a repository rename had to find all of them; miss the canonical and every page names an
-// authoritative copy at an address that no longer exists, while the sitemap correctly advertises the new one.
-// Nothing checks the canonical, so that combination stays green and actively misdirects.
-const site = 'https://janzen01.github.io/efcore.pagination/'
-const base = new URL(site).pathname
 
 // A page that asks not to be indexed must not also name itself authoritative: the two are contradictory
 // signals, and the redirect stubs already say it three ways (robots, site search, sitemap).
@@ -112,15 +103,10 @@ const noindexed = (head: unknown[][] = []) =>
 // Four of them are now redirect stubs rather than pages: query-string, recipes, aspnetcore and
 // providers-and-types moved into the Reference, Cookbook and Integrations sections.
 //
-// The frozen paths that are now redirect stubs rather than pages. They must keep being published, but
-// they carry `robots: noindex` and must not be advertised in the sitemap -- submitting a URL and then
-// telling the crawler to ignore it is a contradiction search consoles report back as one.
-const redirectStubs = [
-    'guide/query-string/',
-    'guide/recipes/',
-    'guide/aspnetcore/',
-    'guide/providers-and-types/'
-]
+// The stubs of every version. They must keep being published, but they carry `robots: noindex` and must not be
+// advertised in the sitemap -- submitting a URL and then telling the crawler to ignore it is a contradiction
+// search consoles report back as one.
+const stubs = redirectStubs(pagesOf(docs))
 
 // Registered in .vitepress/theme/index.ts. Unlike the built-in dropdown this keeps the reader on the page they were
 // reading, which is the whole point when the link that brought them here came out of a package README and names a
@@ -130,7 +116,7 @@ const versionSwitcher = { component: 'VersionSwitcher' }
 const navigation = versionedNavigation(
     rootNavigation,
     archived
-        .map((segment) => [segment, navigationIn(fileURLToPath(new URL(segment, archiveDir)))] as const)
+        .map((segment) => [segment, navigationIn(join(docs, 'archive', segment))] as const)
         .filter(([, own]) => own !== undefined),
     versionSwitcher
 )
@@ -140,7 +126,7 @@ const config = withMermaid(defineVersionedConfig({
     description: 'Dynamic, configuration-driven pagination, filtering and sorting for EF Core and ASP.NET Core',
 
     // Project page, not a user page: everything is served under the repository name.
-    base,
+    base: BASE,
     lang: 'en-US',
     outDir: './.dist',
 
@@ -188,7 +174,7 @@ const config = withMermaid(defineVersionedConfig({
 
         const route = pageData.relativePath.replace(/(^|\/)index\.md$/, '$1').replace(/\.md$/, '')
 
-        pageData.frontmatter.head = [...head, ['link', { rel: 'canonical', href: `${site}${route}` }]]
+        pageData.frontmatter.head = [...head, ['link', { rel: 'canonical', href: `${SITE}${route}` }]]
     },
 
     // Only the newest line's archived copy is dropped, as a whole: it is byte-identical to the root, so advertising
@@ -196,9 +182,8 @@ const config = withMermaid(defineVersionedConfig({
     // content and is submitted -- with a preview at the root, /v10.1.x/ is where the stable documentation lives,
     // and leaving it out would take that out of search entirely. Redirect stubs are dropped in every version.
     sitemap: {
-        hostname: site,
-        transformItems: (items) => items.filter((item) =>
-            !redirectStubs.includes(item.url.replace(/^v\d+\.\d+\.x\//, '')) && !item.url.startsWith(`${current}/`))
+        hostname: SITE,
+        transformItems: (items) => items.filter((item) => !stubs.has(`/${item.url}`) && !item.url.startsWith(`${current}/`))
     },
 
     // A dead link fails the build. With cross-page links written by hand, that is the only thing standing
@@ -208,7 +193,7 @@ const config = withMermaid(defineVersionedConfig({
     lastUpdated: true,
 
     head: [
-        ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}icon.svg` }],
+        ['link', { rel: 'icon', type: 'image/svg+xml', href: `${BASE}icon.svg` }],
         ['meta', { name: 'theme-color', content: '#512BD4' }]
     ],
 

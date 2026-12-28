@@ -359,10 +359,10 @@ public sealed class PaginateConfig<TEntity> : IPaginateConfig {
 
 		// The sort side of _defaultSearchFields, and for the same reason: a default sort disabled by When(false)
 		// is skipped rather than fatal, and that filter is a pure function of the config. Built here -- after
-		// _sortableFields, which IsSortEnabled reads -- rather than once per request that omits sortBy, which is
+		// _sortableFields, which the lookup reads -- rather than once per request that omits sortBy, which is
 		// every request from a client that trusts the server's ordering. DefaultSortBy keeps reporting every
 		// declared default, disabled ones included; only the resolution result is precomputed.
-		_enabledDefaultSorts = defaultSortBy.Count == 0 ? [] : defaultSortBy.Where(sort => IsSortEnabled(sort.Field)).ToArray();
+		_enabledDefaultSorts = defaultSortBy.Count == 0 ? [] : defaultSortBy.Where(sort => TryGetSortableField(sort.Field, out _)).ToArray();
 
 	}
 
@@ -426,8 +426,6 @@ public sealed class PaginateConfig<TEntity> : IPaginateConfig {
 	internal bool TryGetSearchableField(string name, out PaginateSearchField<TEntity> field) { return _searchableFields.TryGetValue(name, out field!) && field.Condition != false; }
 
 	internal bool TryGetFilterableField(string name, out PaginateFilterField field) { return _filterableFields.TryGetValue(name, out field!) && field.Condition != false; }
-
-	internal bool IsSortEnabled(string name) { return _sortableFields.TryGetValue(name, out var field) && field.Condition != false; }
 
 	internal IReadOnlyList<PaginateSearchField<TEntity>> GetDefaultSearchFields() { return _defaultSearchFields; }
 

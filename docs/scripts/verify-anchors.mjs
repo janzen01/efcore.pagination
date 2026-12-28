@@ -16,34 +16,17 @@
 // is a real page, and the frozen-URL check reads only the READMEs. The reader gets "This page has moved" and a
 // meta refresh to a section overview, from a page that is `noindex` and out of site search.
 
-import { readFileSync, readdirSync, existsSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join, dirname, relative, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { failOn, idsOf, pagesOf, redirectStubs } from './site.mjs'
 import { configuredSrcExclude } from './src-exclude.mjs'
 
 // The argument is there for scripts/verify.test.mjs, which points this at a fixture. `srcExclude` is read from this
 // site's own config either way.
 const root = process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..')
-const src = join(root, 'src')
-const archive = join(root, 'archive')
 const dist = join(root, '.dist')
-
-const walk = (dir) => readdirSync(dir, { withFileTypes: true })
-	.flatMap((entry) => entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)])
-
-// docs/src is served at the site root; every copy scripts/sync-archive.mjs generates under docs/archive/<version>/
-// is served at /<version>/. The archive is checked as well, and that is not ceremony: its links are rewritten
-// from root-absolute to version-absolute by that script, and one it fails to rewrite still resolves -- to the
-// page at the same path in the *current* version. That is a different version's content under a frozen URL, and
-// nothing else in the pipeline notices, because the page it lands on genuinely exists.
-const roots = [
-	{ dir: src, prefix: '' },
-	...(existsSync(archive) ? readdirSync(archive, { withFileTypes: true })
-		.filter((entry) => entry.isDirectory())
-		.map((entry) => ({ dir: join(archive, entry.name), prefix: `${entry.name}/` }))
-		: [])
-]
 
 // A page `srcExclude` keeps out of the build emits no ids, so checking a fragment link written in one is
 // guaranteed to fail -- a required-check failure on a file the config deliberately excludes. The patterns come
@@ -55,35 +38,13 @@ const excluded = configuredSrcExclude()
 
 const isExcluded = (file) => excluded(relative(root, file).replaceAll('\\', '/'))
 
-const idCache = new Map()
+// The archive is checked as well, and that is not ceremony: its links are rewritten from root-absolute to
+// version-absolute by scripts/sync-archive.mjs, and one it fails to rewrite still resolves -- to the page at the
+// same path in the *current* version. That is a different version's content under a frozen URL, and nothing else in
+// the pipeline notices, because the page it lands on genuinely exists.
+const pages = pagesOf(root).filter(({ file }) => !isExcluded(file))
 
-const idsOf = (page) => {
-	if (!idCache.has(page)) {
-		const file = join(dist, page, 'index.html')
-		idCache.set(page, existsSync(file)
-			? new Set([...readFileSync(file, 'utf8').matchAll(/id="([^"]+)"/g)].map((m) => m[1]))
-			: null)
-	}
-	return idCache.get(page)
-}
-
-const addressOf = (from, prefix, file) => {
-	const dir = relative(from, dirname(file)).replaceAll('\\', '/')
-	return dir === '' ? `/${prefix}` : `/${prefix}${dir}/`
-}
-
-const pages = roots.flatMap(({ dir, prefix }) => walk(dir)
-	.filter((file) => file.endsWith('.md') && !isExcluded(file))
-	.map((file) => ({ file, address: addressOf(dir, prefix, file) })))
-
-// A stub is a page that meta-refreshes away in its own front matter -- read only that block, so a page merely
-// quoting the meta in its prose is not one. Derived rather than listed, so a stub added later is covered without
-// anyone remembering to name it here.
-const frontMatter = (text) => text.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? ''
-
-const stubs = new Set(pages
-	.filter(({ file }) => /http-equiv:\s*refresh/.test(frontMatter(readFileSync(file, 'utf8'))))
-	.map(({ address }) => address))
+const stubs = redirectStubs(pages)
 
 const broken = []
 const atStub = []
@@ -107,7 +68,7 @@ for (const { file, address: base } of pages) {
 		const resolved = target === '' ? base : resolve(target)
 		const page = (resolved.replace(/\/+$/, '') || '/').slice(1)
 
-		const ids = idsOf(page)
+		const ids = idsOf(join(dist, page, 'index.html'))
 		checked++
 
 		if (ids === null) broken.push(`${relative(root, file)} -> ${href}   (no such page in the build)`)
@@ -129,20 +90,18 @@ for (const { file, address: base } of pages) {
 
 }
 
-if (broken.length > 0) {
-	console.error('\nThese links point at headings that were not emitted:\n')
-	for (const line of broken) console.error(`  ${line}`)
-	console.error('\nCheck the id in .dist -- VitePress slugify is not GitHub slugify.\n')
-}
-
-if (atStub.length > 0) {
-	console.error('\nThese links point at a redirect stub instead of at the page they mean:\n')
-	for (const line of atStub) console.error(`  ${line}`)
-	console.error('\nA stub exists so an address already published in a package README keeps answering. Link at the\n' +
-		'page that holds the content -- the stub is noindex, out of site search, and shows an interstitial.\n')
-}
-
-// Both lists are reported before exiting: a page with one of each would otherwise hide the second behind the first.
-if (broken.length > 0 || atStub.length > 0) process.exit(1)
+failOn([
+	{
+		title: 'These links point at headings that were not emitted:',
+		lines: broken,
+		advice: 'Check the id in .dist -- VitePress slugify is not GitHub slugify.'
+	},
+	{
+		title: 'These links point at a redirect stub instead of at the page they mean:',
+		lines: atStub,
+		advice: 'A stub exists so an address already published in a package README keeps answering. Link at the\n' +
+			'page that holds the content -- the stub is noindex, out of site search, and shows an interstitial.'
+	}
+])
 
 console.log(`All ${checked} anchor links resolve to a heading, and none of them lands on a redirect stub.`)
