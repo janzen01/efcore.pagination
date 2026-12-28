@@ -84,7 +84,39 @@ internal static class PaginateExpressionUtils {
 
 	}
 
-	public static Expression BuildInMemoryStringMatchExpression(Expression valueExpression, string value, bool startsWith) {
+	/// <summary>
+	///     The pattern <see cref="BuildStringMatch" /> sends to the database for <paramref name="term" />: escaped and
+	///     parameterized. <see langword="null" /> off EF Core, where the term itself is compared. It depends on the term
+	///     alone, so a search over several fields builds it once.
+	/// </summary>
+	[RequiresUnreferencedCode(PaginateQueryableExtensions.AotIncompatibleMessage)]
+	[RequiresDynamicCode(PaginateQueryableExtensions.AotIncompatibleMessage)]
+	public static Expression? BuildLikePattern(string term, bool startsWith, PaginateExpressionContext context) {
+
+		if (!context.UseDatabaseFunctions) return null;
+
+		string escaped = EscapeLikePattern(term, context.MayBeSqlServer);
+		return ToDatabaseParameter(Expression.Constant(startsWith ? $"{escaped}%" : $"%{escaped}%"));
+
+	}
+
+	/// <summary>
+	///     The condition <c>search</c> and the pattern operators (<c>$ilike</c>, <c>$sw</c>, <c>$contains</c>) share: the
+	///     value is present and matches.
+	/// </summary>
+	public static BinaryExpression BuildStringMatch(Expression value, string term, bool startsWith, Expression? pattern, PaginateExpressionContext context) {
+
+		// Two-way rather than three: there is no third construct to fall back to. A provider that is neither EF
+		// Core nor EnumerableQuery cannot run EF.Functions.Like, so it takes the in-memory shape and the
+		// documented contract — EF Core, or a plain IQueryable — is what says that is the supported set.
+		return Expression.AndAlso(
+			Expression.NotEqual(value, Expression.Constant(null, value.Type)),
+			pattern is null ? BuildInMemoryStringMatchExpression(value, term, startsWith) : context.LikeStrategy.BuildLike(value, pattern)
+		);
+
+	}
+
+	private static Expression BuildInMemoryStringMatchExpression(Expression valueExpression, string value, bool startsWith) {
 
 		return startsWith
 			? Expression.Call(valueExpression, StartsWithMethod, Expression.Constant(value), Expression.Constant(StringComparison.OrdinalIgnoreCase))
@@ -183,16 +215,17 @@ internal static class PaginateExpressionUtils {
 
 		if (config.MaxOffset is not { } maxOffset) return;
 
-		// Long arithmetic so a very large page cannot overflow into a value that passes.
-		long skip = (long)(page - 1) * limit;
-
-		if (skip > maxOffset) {
+		if (Offset(page, limit) > maxOffset) {
 			throw new PaginateQueryException($"Query parameter 'page' exceeds the allowed offset for this resource: at most {maxOffset} rows may be skipped.") { Code = PaginateQueryError.MaxOffsetExceeded };
 		}
 
 	}
 
-	public static string FormatDirection(PaginateSortDirection direction) { return direction == PaginateSortDirection.Desc ? "DESC" : "ASC"; }
+	/// <summary>How many rows <paramref name="page" /> skips. Long arithmetic, so a very large page cannot overflow into a small number.</summary>
+	public static long Offset(int page, int limit) { return (long)(page - 1) * limit; }
+
+	/// <summary>One sort in wire form, the opposite of <see cref="ParseSort" />.</summary>
+	public static string FormatSort(string field, PaginateSortDirection direction) { return $"{field}:{(direction == PaginateSortDirection.Desc ? "DESC" : "ASC")}"; }
 
 	public static PaginateSort ParseSort(string value) {
 

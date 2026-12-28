@@ -23,6 +23,10 @@ internal sealed record PaginateFilterCriterion(
 
 internal static class PaginateFilterParser {
 
+	public const string NotToken = "$not";
+	public const string AndToken = "$and";
+	public const string OrToken = "$or";
+
 	private readonly static FrozenDictionary<string, PaginateFilterOperator> Operators = new Dictionary<string, PaginateFilterOperator>(StringComparer.OrdinalIgnoreCase) {
 		["$eq"] = PaginateFilterOperator.Eq,
 		["$in"] = PaginateFilterOperator.In,
@@ -71,19 +75,19 @@ internal static class PaginateFilterParser {
 
 		while (TryReadToken(remaining, out var token, out var afterToken)) {
 
-			if (token.Equals("$not", StringComparison.OrdinalIgnoreCase)) {
+			if (token.Equals(NotToken, StringComparison.OrdinalIgnoreCase)) {
 				not = true;
 				remaining = afterToken;
 				continue;
 			}
 
-			if (token.Equals("$and", StringComparison.OrdinalIgnoreCase)) {
+			if (token.Equals(AndToken, StringComparison.OrdinalIgnoreCase)) {
 				connector = PaginateFilterConnector.And;
 				remaining = afterToken;
 				continue;
 			}
 
-			if (token.Equals("$or", StringComparison.OrdinalIgnoreCase)) {
+			if (token.Equals(OrToken, StringComparison.OrdinalIgnoreCase)) {
 				connector = PaginateFilterConnector.Or;
 				remaining = afterToken;
 				continue;
@@ -113,12 +117,17 @@ internal static class PaginateFilterParser {
 
 	}
 
-	public static string GetConnectorToken(PaginateFilterConnector connector) { return connector == PaginateFilterConnector.Or ? "$or" : "$and"; }
+	public static string GetConnectorToken(PaginateFilterConnector connector) { return connector == PaginateFilterConnector.Or ? OrToken : AndToken; }
 
 	public static string GetOperatorToken(PaginateFilterOperator filterOperator) {
 		return OperatorTokens.TryGetValue(filterOperator, out string? token)
 			? token
 			: throw new ArgumentOutOfRangeException(nameof(filterOperator), filterOperator, null);
+	}
+
+	/// <summary>The operators that match a pattern on a string field, so the ones the search-length guards bound there.</summary>
+	public static bool IsPatternOperator(PaginateFilterOperator filterOperator) {
+		return filterOperator is PaginateFilterOperator.ILike or PaginateFilterOperator.StartsWith or PaginateFilterOperator.Contains;
 	}
 
 	private static bool TryReadToken(ReadOnlySpan<char> value, out ReadOnlySpan<char> token, out ReadOnlySpan<char> remaining) {
