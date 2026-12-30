@@ -62,6 +62,9 @@ public sealed class GuardTests(SqliteFixture fixture) : IClassFixture<SqliteFixt
 		Assert.Equal(TooManyContainsValues, await Rejects(Query.Filter("tags", "$contains:a,b", "$or:$not:$contains:c,d"), config));
 		Assert.Equal(TooManyContainsValues, await Rejects(Filters(("tags", ["$contains:a,b"]), ("labels", ["$contains:c,d"])), config));
 
+		// A repeated value is one condition in the query and still two values in the request.
+		Assert.Equal(TooManyContainsValues, await Rejects(Query.Filter("tags", "$contains:a,a", "$contains:a,a"), config));
+
 		// One list that is too long on its own is still reported by its field.
 		Assert.Equal("Filter 'tags' accepts at most 3 values.", await Rejects(Query.Filter("tags", "$contains:a,b,c,d"), config));
 

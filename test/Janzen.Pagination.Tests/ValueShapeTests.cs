@@ -162,8 +162,8 @@ public sealed class ValueShapeTests(ValueShapeFixture fixture) : IClassFixture<V
 	public Task Contains_over_one_collection_picked_from_many_keeps_its_null_check(string criterion, int[] ids) { return Selects(ShapeLeg.Memory, ("firstMarks", criterion, ids)); }
 
 	/// <summary>
-	///     Lists of 900 values. Every value is a condition of its own, and SQLite counts each as one of the 1,000 levels
-	///     it accepts in a statement, so this is close to the longest list every leg answers.
+	///     Lists of 900 values. Every different value is a condition of its own, and SQLite counts each as one of the
+	///     1,000 levels it accepts in a statement, so this is close to the longest list every leg answers.
 	/// </summary>
 	[Theory]
 	[MemberData(nameof(LongLists))]
@@ -197,6 +197,34 @@ public sealed class ValueShapeTests(ValueShapeFixture fixture) : IClassFixture<V
 
 		Assert.Contains(first, sql, StringComparison.Ordinal);
 		Assert.Contains(second, sql, StringComparison.Ordinal);
+		Assert.Equal(2, sql.Count(character => character == '@'));
+	}
+
+	[Theory]
+	[InlineData("numbers", "2,3,2,2")]
+	[InlineData("numbers", "2,02,+2,3")]
+	[InlineData("childNames", "ann,bob,ann")]
+	[InlineData("childTimes", "10:30:00,10:30,12:00:00.5")]
+	public void Contains_sends_a_repeated_value_once(string field, string values) {
+		string sql = fixture.Statement(ShapeLeg.Sqlite, Config, Query.Filter(field, "$contains:" + values));
+
+		Assert.Equal(2, sql.Count(character => character == '@'));
+	}
+
+	/// <summary>SQLite keeps a decimal as text, so <c>1.0</c> and <c>1.00</c> are equal in .NET and two values there.</summary>
+	[Theory]
+	[InlineData("amounts", "1.0,1.00")]
+	[InlineData("names", "ann,Ann")]
+	public void Contains_keeps_values_a_database_can_tell_apart(string field, string values) {
+		var config = PaginateConfig<ValueShape>.Create(b => b
+			.WithLimits(50, 50)
+			.WithTieBreaker(s => s.Id)
+			.Filterable("amounts", s => s.Children.Select(c => (decimal)c.Id), PaginateFilterOperator.Contains)
+			.Filterable("names", s => s.Children.Select(c => c.Name), PaginateFilterOperator.Contains)
+		);
+
+		string sql = fixture.Statement(ShapeLeg.Sqlite, config, Query.Filter(field, "$contains:" + values));
+
 		Assert.Equal(2, sql.Count(character => character == '@'));
 	}
 
