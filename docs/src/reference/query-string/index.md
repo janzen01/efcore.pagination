@@ -372,8 +372,11 @@ WHERE @p  IN (SELECT "t"."value"  FROM json_each("p"."Tags") AS "t")
   AND @p1 IN (SELECT "t0"."value" FROM json_each("p"."Tags") AS "t0")
 ```
 
+A value repeated within one list is sent once. `$contains:red,red` is the query of `$contains:red`, and on a collection
+of numbers so is `$contains:1,01` of `$contains:1`.
+
 The values of all such criteria in one request are added up and
-[limited together](../configuration/#withcontainslimit), to 100 by default.
+[limited together](../configuration/#withcontainslimit), to 100 by default. A repeated value counts each time.
 
 An empty list is `400 Filter 'x' requires at least one '$contains' value.`, and `$contains` on a scalar
 non-string field is `400 Filter 'x' supports '$contains' only for string or collection fields.`

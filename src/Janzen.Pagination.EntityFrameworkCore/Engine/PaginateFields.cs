@@ -321,8 +321,12 @@ internal abstract class PaginateFilterField(
 
 		var containsMethod = EnumerableContainsMethod.MakeGenericMethod(elementType);
 
+		// A repeated value would be evaluated again and change nothing. Compared after parsing, so 1 and 01 are one value, and by
+		// text as well, because equal values can be stored differently: SQLite keeps the decimals 1.0 and 1.00 apart.
+		var distinct = values.Select(item => ConvertRawValue(item, elementType, context)).DistinctBy(item => (item, item?.ToString()));
+
 		// Joined as a balanced tree, because a chain nests one level deeper per value and a long list then overflows the stack.
-		var predicates = values.Select(item => (Expression)Expression.Call(containsMethod, collectionExpression, ConvertValue(item, elementType, context))).ToArray();
+		var predicates = distinct.Select(item => (Expression)Expression.Call(containsMethod, collectionExpression, ToConstant(item, elementType, context))).ToArray();
 		while (predicates.Length > 1) predicates = [.. predicates.Chunk(2).Select(pair => pair.Length == 1 ? pair[0] : Expression.AndAlso(pair[0], pair[1]))];
 
 		var all = predicates[0];
