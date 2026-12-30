@@ -296,11 +296,12 @@ public sealed class FilterMetadataTransformer : IOpenApiOperationTransformer {
             context.ApplicationServices,
             attribute.ConfigProviderType
         );
-        var fields = provider.GetConfig().FilterableFields.ToDictionary(field => $"filter.{field.Name}");
 
-        foreach (var parameter in operation.Parameters?.OfType<OpenApiParameter>() ?? []) {
+        foreach (var field in provider.GetConfig().FilterableFields) {
 
-            if (!fields.TryGetValue(parameter.Name!, out var field)) continue;
+            var parameter = operation.Parameters?.OfType<OpenApiParameter>()
+                .FirstOrDefault(candidate => candidate.Name == $"filter.{field.Name}");
+            if (parameter is null) continue;
 
             var type = Nullable.GetUnderlyingType(field.Type) ?? field.Type;
             var operators = field.Operators.Order().Select(PaginateFilterOperators.GetToken);

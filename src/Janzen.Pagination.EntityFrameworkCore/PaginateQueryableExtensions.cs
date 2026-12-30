@@ -190,16 +190,14 @@ public static class PaginateQueryableExtensions {
 		foreach (string word in words.Distinct(StringComparer.Ordinal)) {
 
 			var pattern = PaginateExpressionUtils.BuildLikePattern(word, false, context);
-			Expression? found = null;
 
-			foreach (var field in fields) {
-				if (field.BuildExpression(entity, word, pattern, context) is not { } fieldExpression) continue;
+			// A field that cannot hold the word, a number asked for a name, answers null. When none can, no row matches.
+			var found = fields
+				.Select(field => field.BuildExpression(entity, word, pattern, context))
+				.OfType<Expression>()
+				.DefaultIfEmpty(Expression.Constant(false))
+				.Aggregate(Expression.OrElse);
 
-				found = found is null ? fieldExpression : Expression.OrElse(found, fieldExpression);
-			}
-
-			// No searched field can hold this word, a name where only numbers are searched, so no row matches.
-			found ??= Expression.Constant(false);
 			aggregate = aggregate is null ? found : Expression.AndAlso(aggregate, found);
 
 		}
