@@ -495,13 +495,19 @@ public sealed class PaginatedQueryOperationTransformer : IOpenApiOperationTransf
 			}
 			: string.Empty;
 
+		// Without the zone's name: a configuration may take the zone from the user, and the document would then differ with
+		// whoever asked for it.
+		string wholeDays = field.WholeDayZone is null
+			? string.Empty
+			: "\n\nA date without a time, such as `2025-01-01`, stands for that whole day in the time zone this resource uses.";
+
 		return new OpenApiParameter {
 			Name = $"{PaginateQueryParams.FilterPrefix}{field.Name}",
 			In = ParameterLocation.Query,
 			Description = $"""
 			Filter by `{field.Name}`.{RenderBadge(field.Badge)}
 
-			Value type: `{value.Name}`
+			Value type: `{value.Name}`{wholeDays}
 
 			Format: `{PaginateQueryParams.FilterPrefix}{field.Name}=[$not:][$and:|$or:]$OPERATION[:VALUE[,VALUE...]]`
 

@@ -54,7 +54,16 @@ PostgreSQL `interval`, what Npgsql maps `Duration` to, stores microseconds.
 
 `Instant` accepts an offset form because `2026-02-01T00:59:59+01:00` names exactly one instant — there is
 nothing ambiguous to refuse. A **bare date** is still a `400`: it would silently mean midnight, and which
-midnight is a question the caller has not answered.
+midnight is a question the caller has not answered. Answer it in the configuration with
+[`WholeDays`](/reference/configuration/#wholedays), and a bare date stands for the whole day in the zone you give:
+
+```csharp
+.Filterable("publishedAt", a => a.PublishedAt)
+    .WholeDays(TimeZoneInfo.FindSystemTimeZoneById("Europe/Prague"))     // ?filter.publishedAt=$btw:2026-01-01,2026-01-31
+```
+
+It takes the BCL's `TimeZoneInfo` and starts each day where NodaTime's `AtStartOfDay` does. `LocalDateTime` fields take it
+too; `LocalDate` needs none of it, and `OffsetDateTime` cannot be compared.
 
 ### `OffsetDateTime` on a database
 

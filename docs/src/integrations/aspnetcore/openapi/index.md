@@ -75,6 +75,11 @@ Four conditions worth knowing:
   [`WithMinSearchLength`](/reference/configuration/#withminsearchlength) above 1. An unguarded resource says
   nothing extra, so adding one of those calls shows up as a description diff in a committed artifact.
 
+A field declared with [`WholeDays`](/reference/configuration/#wholedays) says that a date without a time stands for the
+whole day, in "the time zone this resource uses". It does not name the zone, because a configuration may take the zone from the
+user and the document would then differ with whoever asked for it. The name is in
+[the metadata](/reference/configuration/#reading-the-configuration-back) if you want to publish it.
+
 The `limit` schema only grows a `oneOf` on a resource that called
 [`AllowUnlimited`](/reference/configuration/#allowunlimited), and it is the whole reason it grows one: the
 description advertises `-1` and a flat `minimum: 1` beside it is a contradiction a gateway acts on. Everywhere

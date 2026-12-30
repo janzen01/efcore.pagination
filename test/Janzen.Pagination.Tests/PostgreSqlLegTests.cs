@@ -175,6 +175,30 @@ public sealed class PostgreSqlLegTests(PostgreSqlFixture fixture) : IClassFixtur
 
 	}
 
+	/// <summary>The rows are at midnight in UTC, which in New York is still the evening before.</summary>
+	[Theory(Skip = Gate, SkipUnless = nameof(IsAvailable))]
+	[InlineData("createdAt", "$eq:2026-01-02", new[] { 2 })]
+	[InlineData("createdAt", "$in:2026-01-02,2026-01-04,2026-01-02T00:00:00Z", new[] { 1, 2, 4 })]
+	[InlineData("createdAt", "$btw:2026-01-02,2026-01-04", new[] { 2, 3, 4 })]
+	[InlineData("discontinuedAt", "$lte:9999-12-31", new[] { 6 })]
+	[InlineData("discontinuedAt", "$gte:0001-01-01", new[] { 6 })]
+	public async Task A_date_stands_for_its_whole_day(string field, string criterion, int[] expected) {
+
+		var newYork = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+		var config = PaginateConfig<Product>.Create(b => b
+			.WithLimits(50, 50)
+			.WithTieBreaker(p => p.Id)
+			.Filterable("createdAt", p => p.CreatedAt).WholeDays(newYork)
+			.Filterable("discontinuedAt", p => p.DiscontinuedAt).WholeDays(newYork)
+		);
+
+		await using var context = fixture.CreateContext();
+		var ids = await context.Products.ApplyPaginateFilters(Query.Filter(field, criterion), config).Query.Where(p => p.Id <= 8).Select(p => p.Id).Order().ToArrayAsync(TestContext.Current.CancellationToken);
+
+		Assert.Equal(expected, ids);
+
+	}
+
 	[Fact(Skip = Gate, SkipUnless = nameof(IsAvailable))]
 	public async Task A_search_term_carrying_a_nul_byte_never_reaches_the_server() {
 		UsePostgreSql();

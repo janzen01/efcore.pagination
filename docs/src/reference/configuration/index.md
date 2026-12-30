@@ -106,7 +106,8 @@ Every different value listed for `$contains` on a collection field is an `AND`-e
 joined with `$or:` do not add up. Past that the request is a `500`:
 `SQLite Error 1: 'Expression tree is too large (maximum depth 1000)'`. The default limit of 100 values
 [in the whole request](#withcontainslimit) stays far below it. Where SQLite serves such a field, keep a raised
-`maxFilterValues` below 1 000 too, with some room for the other conditions of the statement.
+`maxFilterValues` below 1 000 too, with some room for the other conditions of the statement. A long list of days on a
+[whole-day field](#wholedays) meets the same limit.
 
 Up to `11.0.0` the same list was also that deep in the expression tree, because the conditions were folded into a
 left-leaning `AND` chain, and a long one could overflow the stack. Measured on those versions, one value count per
@@ -126,7 +127,7 @@ What each one actually counts is where the surprises live:
 
 | Guard | Default | Counted over | Exceeded → |
 |-------|--------:|--------------|------------|
-| `MaxFilterValues` | 100 | **one comma-separated list, per criterion.** `$in`, `$btw` and `$contains`-on-a-collection are the operators that take lists. Two `$in` criteria of 80 values each pass. `$contains` on a collection is also added up [over the whole request](#withcontainslimit). | `400 Filter 'x' accepts at most N values.` |
+| `MaxFilterValues` | 100 | **one comma-separated list, per criterion.** `$in`, `$btw` and `$contains`-on-a-collection are the operators that take lists. Two `$in` criteria of 80 values each pass. `$contains` on a collection is also added up [over the whole request](#withcontainslimit), and so are the days of `$in` on a [whole-day field](#wholedays). | `400 Filter 'x' accepts at most N values.` |
 | `MaxFilterConditions` | 20 | **every `filter.*` value across every field**, added together — 20 in total, not 20 per field. | `400 Too many filter conditions; at most N are allowed.` |
 | `MaxSortFields` | 5 | **only `sortBy` values sent by the request.** `DefaultSortBy` entries and the tie-breaker are appended afterward and are never measured against it. | `400 Too many sort fields; at most N are allowed.` |
 | `MaxSearchLength` | 256 | characters of `search`, **and** of a `$ilike` / `$sw` / `$contains` pattern on a string field — the two emit the same `LIKE`. Checked before the query is built. | `400 Search term must not exceed N characters.` / `400 Filter 'x' pattern must not exceed N characters.` |
@@ -496,6 +497,44 @@ For a field that already **is** a collection on the entity — an array column �
 **Rejects at configuration time:** a null or whitespace `name`; a null on either selector; an empty
 `operators` list, same message as `Filterable`.
 
+### `WholeDays` <Badge type="tip" text="11.0.2" />
+
+```csharp
+var prague = TimeZoneInfo.FindSystemTimeZoneById("Europe/Prague");
+
+.Filterable("createdAt", p => p.CreatedAt).WholeDays(prague)
+.Filterable("importedAt", p => p.ImportedAt).WholeDays()     // days in UTC
+```
+
+Makes a date without a time stand for its **whole day** on the field declared immediately before it. A date picker
+sends exactly such values: `?filter.createdAt=$eq:2026-08-23` then matches everything of August 23 in Prague, and
+`$btw:2026-08-01,2026-08-31` includes the last day to its end.
+[Whole days](../query-string/#whole-days) lists what each operator does with a date.
+
+Without the call a date is midnight in UTC on a `DateTime` or `DateTimeOffset` field, so `$eq` finds next to nothing and
+`$btw` loses the last day, both without an error. On a NodaTime `Instant` it is a `400`.
+
+- **Which fields.** `DateTime`, `DateTimeOffset`, and NodaTime's `Instant` and `LocalDateTime`, nullable or not, declared
+  with `Filterable` or `FilterableMany`. A type of your own works when it has the comparison operators and its parser
+  reads `2000-01-01T00:00:00Z`, or the same without the `Z`.
+- **Which zone.** The one your users mean by "a day", usually that of the organization. Days on which the clock changes have
+  their 23 or 25 hours. A client that wants the day of its own user, wherever that is, sends two timestamps instead.
+- **Where the zone has no effect.** A `LocalDateTime` holds a local time already. For a `DateTime` column that stores local
+  time rather than UTC, call `WholeDays()` without a zone, because its midnight is then the midnight in the column.
+- **When the zone is read.** When the config is **built**. A config that takes the zone from the user must not be shared
+  with a user in another one, so add the zone to the key of [the cache](/recipes/#cache-the-variants-do-not-rebuild-per-request).
+
+Each day listed for `$in` is a condition of its own with two parameters, so the days are added up over the whole request.
+More than `maxFilterValues` of them are `400 Too many days in '$in'; at most N are allowed in one request.`
+
+**Rejects at configuration time:**
+
+- a null `zone`
+- no filterable field right before it → `InvalidOperationException`,
+  `WholeDays must be called immediately after a Filterable or FilterableMany field.`
+- a field that holds no date with a time, such as `string`, `DateOnly`, or `LocalDate`, or that cannot be compared, such as
+  `OffsetDateTime` → `InvalidOperationException`, `WholeDays needs a field that holds a date with a time and can be compared; …`
+
 ---
 
 ## Nested attributes
@@ -677,7 +716,7 @@ Four small records carry that metadata, and you will hold them if you build anyt
 |------|---------|------------|
 | `PaginateSort` | `Field`, `Direction` | One entry of `DefaultSortBy`. `Direction` is a `PaginateSortDirection` (`Asc` / `Desc`). |
 | `PaginateFieldMetadata` | `Name`, `Type`, `Badge?` | A sortable or searchable field. `Type` is the selector's CLR type, which is what decides the documented type name and the example value. |
-| `PaginateFilterFieldMetadata` | the same three, plus `Operators` | A filterable field. `Operators` is that field's allowlist, as a **set** — it carries no order, so sort it yourself if you are rendering it. |
+| `PaginateFilterFieldMetadata` | the same three, plus `Operators` and `WholeDayZone?` | A filterable field. `Operators` is that field's allowlist, as a **set** — it carries no order, so sort it yourself if you are rendering it. `WholeDayZone` is the zone given to [`WholeDays`](#wholedays), and `null` where a date means no whole day. |
 | `PaginateBadge` | `Name`, `CssClass?` | What [`ShowBadge`](#showbadge) attached. `CssClass` is `null` for a badge declared without one. |
 
 `Type` is the raw CLR type, not a display name — a nullable field reports `Nullable<int>`, and it is up to

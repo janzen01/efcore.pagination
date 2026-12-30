@@ -67,6 +67,12 @@ internal abstract class PaginateFilterField(
 
 	public IReadOnlySet<PaginateFilterOperator> Operators { get; } = operators;
 
+	/// <summary>The time zone whose whole day a bare date stands for, or <see langword="null" /> while a bare date is the midnight, or the error, its type makes of it.</summary>
+	public TimeZoneInfo? WholeDayZone { get; private set; }
+
+	// How the start of a day is written for the field's own parser: "Z" where the type is a moment, nothing where it is a local time.
+	private string _dayStartSuffix = string.Empty;
+
 	public abstract Expression BuildExpression(ParameterExpression entity, PaginateFilterCriterion criterion, PaginateExpressionContext context, int maxFilterValues);
 
 	/// <summary>
@@ -127,6 +133,35 @@ internal abstract class PaginateFilterField(
 
 	}
 
+	/// <summary>
+	///     Makes a bare date stand for its whole day in <paramref name="zone" />. The start of a day reaches the comparison as
+	///     text the field's own parser reads, so a type an add-on registered works like a built-in one. The parser is asked
+	///     here which text it takes, so a field that holds no time is a configuration error rather than a 400 on every date.
+	/// </summary>
+	internal void UseWholeDays(TimeZoneInfo zone) {
+
+		_dayStartSuffix = (Type == typeof(string) || !CanCompare(Type) ? null : new[] { "Z", string.Empty }.FirstOrDefault(IsRead))
+			?? throw new InvalidOperationException($"WholeDays needs a field that holds a date with a time and can be compared; '{Name}' is of type '{Type.Name}'. A type an add-on or a parser of your own supports (UseNodaTime, RegisterValueParser) has to be registered before the configuration is built.");
+		WholeDayZone = zone;
+
+		bool IsRead(string suffix) {
+			try {
+				return PaginateValueConverter.Convert("2000-01-01T00:00:00" + suffix, Type, Name) is not null;
+			} catch (PaginateQueryException) {
+				return false;
+			}
+		}
+
+	}
+
+	/// <summary>
+	///     How many days <paramref name="criterion" /> adds to the query as conditions of their own. Only <c>$in</c> takes
+	///     more than two, and its other values travel in one parameter.
+	/// </summary>
+	internal int CountDays(PaginateFilterCriterion criterion) {
+		return WholeDayZone is null || criterion.Operator != PaginateFilterOperator.In ? 0 : criterion.Value.Split(',').Count(value => ReadWholeDay(value) is not null);
+	}
+
 	protected Expression BuildOperatorExpression(Expression valueExpression, PaginateFilterCriterion criterion, PaginateExpressionContext context, int maxFilterValues) {
 
 		if (!Operators.Contains(criterion.Operator)) {
@@ -140,10 +175,8 @@ internal abstract class PaginateFilterField(
 			PaginateFilterOperator.ILike => BuildStringPatternExpression(valueExpression, criterion.Value, false, context),
 			PaginateFilterOperator.StartsWith => BuildStringPatternExpression(valueExpression, criterion.Value, true, context),
 			PaginateFilterOperator.Contains => BuildContainsExpression(valueExpression, criterion.Value, context, maxFilterValues),
-			PaginateFilterOperator.LessThan => BuildComparison(valueExpression, criterion.Value, Expression.LessThan, context),
-			PaginateFilterOperator.LessThanOrEqual => BuildComparison(valueExpression, criterion.Value, Expression.LessThanOrEqual, context),
-			PaginateFilterOperator.GreaterThan => BuildComparison(valueExpression, criterion.Value, Expression.GreaterThan, context),
-			PaginateFilterOperator.GreaterThanOrEqual => BuildComparison(valueExpression, criterion.Value, Expression.GreaterThanOrEqual, context),
+			PaginateFilterOperator.LessThan or PaginateFilterOperator.LessThanOrEqual
+				or PaginateFilterOperator.GreaterThan or PaginateFilterOperator.GreaterThanOrEqual => BuildComparison(valueExpression, criterion.Value, criterion.Operator, context),
 			PaginateFilterOperator.Between => BuildBetweenExpression(valueExpression, criterion.Value, context, maxFilterValues),
 			_ => throw new PaginateQueryException($"Filter operator '{criterion.Operator}' is not supported.") { Code = PaginateQueryError.FilterOperatorUnsupported }
 		};
@@ -161,6 +194,8 @@ internal abstract class PaginateFilterField(
 	///     one the factory compares references, which no parsed value passes, so in memory it takes the same way.
 	/// </summary>
 	private Expression BuildEqualityExpression(Expression valueExpression, string value, PaginateExpressionContext context) {
+
+		if (ReadWholeDay(value) is not null) return BuildRange(valueExpression, value, value, context);
 
 		if (IsWrittenTwoWays(valueExpression.Type, context)) return BuildMembership(valueExpression, [value], context);
 
@@ -198,7 +233,12 @@ internal abstract class PaginateFilterField(
 		string[] values = SplitValueList(value, maxFilterValues);
 		if (values.Length == 0) throw new PaginateQueryException($"Filter '{Name}' requires at least one '$in' value.") { Code = PaginateQueryError.FilterValueCountInvalid };
 
-		return BuildMembership(valueExpression, values, context);
+		// A day is a range, so it cannot join the list the other values are sent in.
+		string[] moments = [.. values.Where(item => ReadWholeDay(item) is null)];
+		if (moments.Length == values.Length) return BuildMembership(valueExpression, values, context);
+
+		var days = values.Except(moments).Select(Expression (day) => BuildRange(valueExpression, day, day, context));
+		return JoinBalanced(moments.Length == 0 ? days : days.Append(BuildMembership(valueExpression, moments, context)), Expression.OrElse);
 
 	}
 
@@ -227,11 +267,78 @@ internal abstract class PaginateFilterField(
 		string[] values = SplitValueList(value, maxFilterValues);
 		if (values.Length != 2) throw new PaginateQueryException($"Filter '{Name}' requires exactly two '$btw' values.") { Code = PaginateQueryError.FilterValueCountInvalid };
 
-		return Expression.AndAlso(
-			BuildComparison(valueExpression, values[0], Expression.GreaterThanOrEqual, context),
-			BuildComparison(valueExpression, values[1], Expression.LessThanOrEqual, context)
-		);
+		return BuildRange(valueExpression, values[0], values[1], context);
 
+	}
+
+	private BinaryExpression BuildRange(Expression valueExpression, string from, string to, PaginateExpressionContext context) {
+		return Expression.AndAlso(
+			BuildComparison(valueExpression, from, PaginateFilterOperator.GreaterThanOrEqual, context),
+			BuildComparison(valueExpression, to, PaginateFilterOperator.LessThanOrEqual, context)
+		);
+	}
+
+	/// <summary>The day a value stands for on a whole-day field, or <see langword="null" /> for any other value or field. Padding is allowed because the timestamp formats allow it.</summary>
+	private DateOnly? ReadWholeDay(string value) {
+		return WholeDayZone is not null && DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var day) ? day : null;
+	}
+
+	/// <summary>
+	///     Compares with a whole day, which is the range from its start up to the start of the next one. Both ends are plain
+	///     comparisons with the field, so an index on it can serve them. The first and the last date there is have no neighbor and
+	///     stand for "no limit", which is what callers send them for.
+	/// </summary>
+	private Expression BuildDayComparison(Expression valueExpression, DateOnly day, PaginateFilterOperator filterOperator, PaginateExpressionContext context) {
+
+		return filterOperator switch {
+			PaginateFilterOperator.GreaterThanOrEqual => From(day),
+			PaginateFilterOperator.LessThanOrEqual => Through(day),
+			PaginateFilterOperator.GreaterThan => day == DateOnly.MaxValue ? Expression.Constant(false) : From(day.AddDays(1)),
+			_ => day == DateOnly.MinValue ? Expression.Constant(false) : Through(day.AddDays(-1))
+		};
+
+		Expression From(DateOnly first) => first == DateOnly.MinValue ? HasValue(valueExpression) : Expression.GreaterThanOrEqual(valueExpression, StartOf(first));
+
+		Expression Through(DateOnly last) => last == DateOnly.MaxValue ? HasValue(valueExpression) : Expression.LessThan(valueExpression, StartOf(last.AddDays(1)));
+
+		Expression StartOf(DateOnly date) => ConvertValue(FormatDayStart(date), valueExpression.Type, context);
+
+	}
+
+	/// <summary>
+	///     The first moment of <paramref name="day" /> in the field's zone. <c>TimeZoneInfo.ConvertTimeToUtc</c> cannot say it:
+	///     it throws where the clock skips midnight, and where midnight comes twice it takes the later one.
+	/// </summary>
+	private string FormatDayStart(DateOnly day) {
+
+		var start = day.ToDateTime(TimeOnly.MinValue);
+
+		if (_dayStartSuffix.Length > 0) {
+			while (WholeDayZone!.IsInvalidTime(start)) start = start.AddMinutes(1);
+			start -= WholeDayZone.IsAmbiguousTime(start) ? WholeDayZone.GetAmbiguousTimeOffsets(start).Max() : WholeDayZone.GetUtcOffset(start);
+		}
+
+		return start.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture) + _dayStartSuffix;
+
+	}
+
+	/// <summary>
+	///     Whether there is a value to compare. A value-typed member is asked through <see cref="Nullable{T}" />, because
+	///     behind a navigation it is null on a database for a row without a parent.
+	/// </summary>
+	private static BinaryExpression HasValue(Expression valueExpression) {
+		var type = valueExpression.Type;
+		var nullable = type.IsValueType && type.GetNullableUnderlyingType() is null ? typeof(Nullable<>).MakeGenericType(type) : type;
+
+		return Expression.NotEqual(nullable == type ? valueExpression : Expression.Convert(valueExpression, nullable), Expression.Constant(null, nullable));
+	}
+
+	/// <summary>Joined as a balanced tree, because a chain nests one level deeper per condition and a long list then overflows the stack.</summary>
+	private static Expression JoinBalanced(IEnumerable<Expression> conditions, Func<Expression, Expression, BinaryExpression> join) {
+		Expression[] joined = [.. conditions];
+		while (joined.Length > 1) joined = [.. joined.Chunk(2).Select(pair => pair.Length == 1 ? pair[0] : join(pair[0], pair[1]))];
+
+		return joined[0];
 	}
 
 	/// <summary>
@@ -239,7 +346,16 @@ internal abstract class PaginateFilterField(
 	///     <see cref="Guid" />, so each gets a translatable stand-in rather than the build-time exception that used to
 	///     escape as a 500 for a request the field's own operator allowlist had permitted.
 	/// </summary>
-	private Expression BuildComparison(Expression valueExpression, string value, Func<Expression, Expression, BinaryExpression> comparison, PaginateExpressionContext context) {
+	private Expression BuildComparison(Expression valueExpression, string value, PaginateFilterOperator filterOperator, PaginateExpressionContext context) {
+
+		if (ReadWholeDay(value) is { } day) return BuildDayComparison(valueExpression, day, filterOperator, context);
+
+		Func<Expression, Expression, BinaryExpression> comparison = filterOperator switch {
+			PaginateFilterOperator.LessThan => Expression.LessThan,
+			PaginateFilterOperator.LessThanOrEqual => Expression.LessThanOrEqual,
+			PaginateFilterOperator.GreaterThan => Expression.GreaterThan,
+			_ => Expression.GreaterThanOrEqual
+		};
 
 		// Numbers, dates, and add-on types that define their own operators (NodaTime's Instant, LocalDate) go straight
 		// through; only the three families below need help.
@@ -326,11 +442,7 @@ internal abstract class PaginateFilterField(
 		// text as well, because equal values can be stored differently: SQLite keeps the decimals 1.0 and 1.00 apart.
 		var distinct = values.Select(item => ConvertRawValue(item, elementType, context)).DistinctBy(item => (item, item?.ToString()));
 
-		// Joined as a balanced tree, because a chain nests one level deeper per value and a long list then overflows the stack.
-		var predicates = distinct.Select(item => (Expression)Expression.Call(containsMethod, collectionExpression, ToConstant(item, elementType, context))).ToArray();
-		while (predicates.Length > 1) predicates = [.. predicates.Chunk(2).Select(pair => pair.Length == 1 ? pair[0] : Expression.AndAlso(pair[0], pair[1]))];
-
-		var all = predicates[0];
+		var all = JoinBalanced(distinct.Select(item => Expression.Call(containsMethod, collectionExpression, ToConstant(item, elementType, context))), Expression.AndAlso);
 
 		if (!valueExpression.Type.IsValueType || valueExpression.Type.GetNullableUnderlyingType() is not null) {
 			all = Expression.AndAlso(

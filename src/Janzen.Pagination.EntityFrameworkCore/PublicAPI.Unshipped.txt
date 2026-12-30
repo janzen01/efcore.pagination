@@ -1,1 +1,5 @@
 #nullable enable
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>.WholeDays() -> Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>!
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>.WholeDays(System.TimeZoneInfo! zone) -> Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>!
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateFilterFieldMetadata.WholeDayZone.get -> System.TimeZoneInfo?
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateFilterFieldMetadata.WholeDayZone.init -> void

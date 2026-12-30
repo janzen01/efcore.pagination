@@ -62,6 +62,12 @@ a condition that has to hold for one element as a field of its own:
 `$contains` is worth checking against your data. Here it means substring on a string field and set containment
 on a collection field, where **all** listed values must be present.
 
+### Dates
+
+A date without a time is midnight in both, except that nestjs-paginate 16.0.1 and later extends it to the end of the UTC day
+for `$lte`. Here [`WholeDays`](/reference/configuration/#wholedays) on the field does that for every operator, in the time
+zone you choose.
+
 ## Configuration
 
 The config is a fluent builder rather than an object literal, and the mapping is direct:

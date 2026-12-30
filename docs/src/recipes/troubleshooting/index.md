@@ -78,6 +78,11 @@ app.MapGet("/products", (HttpRequest http, AppDbContext db, CancellationToken ct
 ).WithPagination<ProductPaginateConfigProvider>();
 ```
 
+## A date filter finds nothing, or misses the last day
+
+The client sends a date and the field holds a moment, so `2026-08-31` is read as midnight at the start of that day. Declare
+the field with [`WholeDays`](/reference/configuration/#wholedays) and a date stands for the whole day.
+
 ## A range filter on an enum returns the wrong rows
 
 The model stores the enum as text, and the database compares the text. See

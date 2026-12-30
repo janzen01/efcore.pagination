@@ -85,6 +85,7 @@ var next = response.Meta.HasNextPage
 | `.Filterable(name, expr)` | `filter.name=$op:value` | Every operator the engine can build for `TValue` — see *Operator defaults* below. |
 | `.FilterableMany(name, coll, expr, ops…)` | `filter.name=$op:value` | Matches any element of a child collection (`Any(...)`). |
 | `.FilterableMany(name, coll, expr)` | `filter.name=$op:value` | The same derivation, from the value selector's type. |
+| `.WholeDays(zone?)` | `filter.name=$btw:2026-08-01,2026-08-31` | On the preceding filterable field, a date without a time stands for its whole day in `zone` (UTC when omitted). |
 | `.WithGuards(…)` | — | Ceilings on filter values / conditions / sort fields / search length — the last bounds `$ilike` / `$sw` / `$contains` patterns too. |
 | `.WithContainsLimit(mode)` | — | How `$contains` on a collection counts against the filter-value ceiling: over the whole request (default), per criterion, or not at all. |
 | `.WithMinSearchLength(n)` | — | Rejects a `search` term shorter than `n`, measured after trimming, and a shorter `$ilike` / `$sw` / `$contains` pattern, measured as sent. |

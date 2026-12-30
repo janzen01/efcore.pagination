@@ -143,6 +143,7 @@ public sealed class GuardedConfigProvider : IPaginateConfigProvider<Product> {
 			.Searchable("name", p => p.Name)
 			.Filterable("status", p => p.Status, PaginateFilterOperator.Eq)
 			.Filterable("tags", p => p.Tags, PaginateFilterOperator.Contains)
+			.Filterable("createdAt", p => p.CreatedAt).WholeDays(TimeZoneInfo.FindSystemTimeZoneById("Europe/Prague"))
 		);
 
 	}
@@ -585,6 +586,18 @@ public sealed class OpenApiTests(OpenApiDocumentFixture fixture) : IClassFixture
 	[Fact]
 	public void A_badge_renders_as_a_code_chip_carrying_its_class() {
 		Assert.Contains("<code class=\"language-admin\">Admin only</code>", Description("filter.isFeatured"));
+	}
+
+	/// <summary>The zone stays out of it: it may be the zone of whoever asked for the document.</summary>
+	[Fact]
+	public void A_whole_day_field_says_what_a_date_stands_for_without_naming_the_zone() {
+
+		string description = Description("/guarded", "filter.createdAt");
+
+		Assert.Contains("A date without a time, such as `2025-01-01`, stands for that whole day", description, StringComparison.Ordinal);
+		Assert.DoesNotContain("Prague", description, StringComparison.Ordinal);
+		Assert.DoesNotContain("whole day", Description("/guarded", "filter.status"), StringComparison.Ordinal);
+
 	}
 
 	[Fact]

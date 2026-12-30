@@ -50,6 +50,7 @@ public static class PaginateQueryableExtensions {
 		Expression? aggregate = null;
 		int conditionCount = 0;
 		int containsValueCount = 0;
+		int dayCount = 0;
 
 		// Field lookup is case-insensitive, but a hand-built Filters map need not be -- the type's own default
 		// is an ordinal dictionary -- so two keys can resolve to one configured field. Their criteria are then
@@ -97,6 +98,11 @@ public static class PaginateQueryableExtensions {
 					if (containsValueCount > config.MaxFilterValues) {
 						throw new PaginateQueryException($"Too many '$contains' values; at most {config.MaxFilterValues} are allowed in one request.") { Code = PaginateQueryError.TooManyFilterValues };
 					}
+				}
+
+				// Each day of an '$in' is a condition of its own as well, with two parameters.
+				if ((dayCount += field.CountDays(criterion)) > config.MaxFilterValues) {
+					throw new PaginateQueryException($"Too many days in '$in'; at most {config.MaxFilterValues} are allowed in one request.") { Code = PaginateQueryError.TooManyFilterValues };
 				}
 
 				fieldExpression = fieldExpression is null
