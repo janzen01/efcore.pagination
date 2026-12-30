@@ -218,7 +218,9 @@ the same declaration the engine enforces — so the documented surface and the a
 apart.
 
 Some validation cannot happen until the whole config is known, and it runs at the end of `Create`. A config
-that compiles can still throw on first use, so build it somewhere a test or a startup path will notice.
+that compiles can still throw on first use, so build it somewhere a test or a startup path will notice. Whether the
+database can sort and filter by every field is a question for
+[one more test](/recipes/testing/#test-that-every-field-works).
 
 ## Fields not everyone may use
 

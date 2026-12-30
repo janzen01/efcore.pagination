@@ -26,7 +26,8 @@ for the same kind replaces the earlier declaration silently**, and what is repla
 second `.Filterable("isHidden", …)` with no `.When(...)` leaves the field ungated, and `Build()` does not
 catch it — the `When`-requires-`ShowBadge` check inspects only the declarations that survived, and the
 survivor has no `When`. Search the config for a second declaration of that name; the replacement may sit in a
-shared helper rather than next to the original.
+shared helper rather than next to the original. [`FindProblems`](/reference/configuration/#findproblems) in a test reports
+every name declared twice.
 
 ## Sorting is ignored, or wrong
 

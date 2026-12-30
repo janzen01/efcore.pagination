@@ -400,6 +400,13 @@ independent of each other — consumers pick the extensions they need:
   with a value of another type) matches nothing: leaving the condition out would match every row.
   `PaginateFilterFieldMetadata.MinValueLength` is internal and read by `Janzen.Pagination.AspNetCore`, so it is frozen like
   the rest of what the add-ons call.
+  **`config.FindProblems(source)` is the check of a configuration against a provider**, called from a consumer's test. It takes
+  the fields from the configuration rather than through a request, because a request cannot reach one that `When(false)`
+  switched off, and builds each through the same `BuildExpression` and `ApplySorts` as a request. It takes the source and not a
+  `DbContext`, because a projected row has no `DbSet`. **It reports only what it is sure of**, so a test can assert an
+  empty list: a tie-breaker the model cannot judge is left alone, and a type no sample fits is `NotChecked`, never a silent pass.
+  A new operator or a new kind of field is covered by itself as long as it takes one of the samples. The name is not
+  `Validate`, which is kept for checking a request.
   **`PaginateConfigDefaults`** is the shared-limits object: passed to `Create(defaults, b => …)`, or assigned once
   to the static `PaginateConfigDefaults.Shared`. Resolution is `WithX` > the passed object > `Shared` > the engine
   constant, read at `Build()` time — so a shared value is a default, never a ceiling a config cannot raise, and a
