@@ -3,3 +3,7 @@ Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntit
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>.WholeDays(System.TimeZoneInfo! zone) -> Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>!
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateFilterFieldMetadata.WholeDayZone.get -> System.TimeZoneInfo?
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateFilterFieldMetadata.WholeDayZone.init -> void
+Janzen.Pagination.EntityFrameworkCore.Like.IPaginateLikeStrategy.WildcardLookalikes.get -> string!
+Janzen.Pagination.EntityFrameworkCore.Like.PaginateLikeStrategy
+static Janzen.Pagination.EntityFrameworkCore.Like.PaginateLikeStrategy.Create(System.Linq.Expressions.Expression<System.Func<string!, string!, bool>!>! match, Janzen.Pagination.EntityFrameworkCore.Model.PaginateFilterOperator? preferredExampleOperator = null, string! wildcardLookalikes = "") -> Janzen.Pagination.EntityFrameworkCore.Like.IPaginateLikeStrategy!
+virtual Janzen.Pagination.EntityFrameworkCore.Like.PaginateLikeStrategyBase.WildcardLookalikes.get -> string!

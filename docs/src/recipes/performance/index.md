@@ -34,13 +34,14 @@ The ones that hurt are the ones you granted without meaning to. `$ilike` on an u
 sequential scan any caller can trigger, on demand, as often as they like. Granting `Eq` and `In` and stopping
 there is a performance decision, not just a security one.
 
-Four cases where the predicate the engine emits is not the one the checklist above suggests:
+Five cases where the predicate the engine emits is not the one the checklist above suggests:
 
 | Shape | What is emitted | Index consequence |
 |-------|-----------------|-------------------|
 | `$sw` on a string, **portable** strategy | `col LIKE 'Wid%'` | the one anchored pattern the engine produces, and a B-tree (`text_pattern_ops` on PostgreSQL, or a C-locale database) serves it as a range scan |
 | `$sw` after `.UsePostgreSql()` | `col ILIKE 'Wid%'` | PostgreSQL serves `ILIKE` from a B-tree **only when the pattern starts with non-alphabetic characters** ([§11.2](https://www.postgresql.org/docs/current/indexes-types.html)), so an alphabetic prefix drops to a sequential scan. A digit-leading SKU, order number or phone prefix is unaffected. Registering the strategy is what makes that choice — see [PostgreSQL](/integrations/postgresql/) |
 | `$ilike` / `$contains` on a string | `col LIKE '%term%'` | never index-servable by a B-tree under either strategy. A `pg_trgm` GIN or GiST index is the answer on PostgreSQL, for both strategies — but **never on a column with a nondeterministic collation**, where it [loses rows](/integrations/postgresql/#one-process-two-providers) |
+| any pattern match under `NpgsqlLikeStrategies.Unaccent` | `unaccent(col) ILIKE unaccent('%term%')` | no index can serve it. `UnaccentWith` and an [index over a function of your own](/integrations/postgresql/#an-index-for-it) can |
 | `$contains` on a **collection** | one predicate per value, `AND`-ed: `value = ANY(col)` on a PostgreSQL array column, `col @> to_jsonb(value)` on a `jsonb` list | a PostgreSQL `array_ops` GIN index indexes `&&`, `@>`, `<@` and `=` over two arrays, not a scalar against an array column, so it does not serve the first, and the array is unnested per row. A GIN index on the `jsonb` column serves the second. The SQL text grows with the caller's value count in both |
 
 On PostgreSQL, `$contains` over values projected from a navigation (`r => r.Slots.Select(s => s.StartsAt)`) is one

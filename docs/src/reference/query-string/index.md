@@ -199,7 +199,8 @@ WHERE "p"."Name" LIKE @p ESCAPE '\'
   same word as `cafe` + a combining acute (NFD) are different terms on every leg, and only the form your rows
   are stored in will match. Normalize on write if your data can arrive in both forms; the library deliberately
   does not normalize the term, which would desynchronize `meta.search` from what the caller sent without
-  making the stored values agree.
+  making the stored values agree. The PostgreSQL strategy for
+  [ignoring diacritics](/integrations/postgresql/#ignoring-diacritics) matches both forms.
 - Longer than `MaxSearchLength` (default 256) → `400`.
 - A `searchBy` field that is not searchable → `400`; the same field twice → `400`. Both are validated **even
   when `search` is absent**, so a typo surfaces instead of silently searching everything.
@@ -346,6 +347,9 @@ it, and the answer differs by leg.** Measured on `Widget` and `WIDGET` with `?fi
 | SQL Server | per the column collation, which is usually case-insensitive |
 | PostgreSQL, portable strategy | **neither** — no collation makes `LIKE` case-fold before 18.6, see [PostgreSQL](/integrations/postgresql/) |
 | PostgreSQL, `.UsePostgreSql()` | both |
+
+None of these finds `Novák` by `novak`, unless a SQL Server column has a collation that ignores accents. On PostgreSQL a
+[strategy of its own](/integrations/postgresql/#ignoring-diacritics) does.
 
 This divergence is deliberate and is the price of a portable `LIKE`: the in-memory leg has no column and no
 collation to consult, so it cannot follow one. Do not develop case-sensitivity expectations against the

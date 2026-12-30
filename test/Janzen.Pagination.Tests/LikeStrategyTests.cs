@@ -1,6 +1,7 @@
 using Janzen.Pagination.EntityFrameworkCore.DependencyInjection;
 using Janzen.Pagination.EntityFrameworkCore.Engine;
 using Janzen.Pagination.EntityFrameworkCore.Like;
+using Janzen.Pagination.PostgreSql;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -294,6 +295,129 @@ public sealed class LikeStrategyExtensibilityTests {
 		Assert.Equal("Like", call.Method.Name);
 		Assert.Equal(4, call.Arguments.Count);
 		Assert.Equal(PaginateLikeDefaults.EscapeCharacter, Assert.IsAssignableFrom<ConstantExpression>(call.Arguments[3]).Value);
+	}
+
+}
+
+/// <summary>
+///     A strategy written as one expression, and the ones for PostgreSQL built that way. The PostgreSQL SQL is only
+///     generated here; <see cref="PostgreSqlLegTests" /> runs it.
+/// </summary>
+public sealed class ExpressionLikeStrategyTests(SqliteFixture fixture) : IClassFixture<SqliteFixture> {
+
+	private const string Fullwidth = "\uFF05";
+
+	private static PaginateConfig<Product> ConfigWith(IPaginateLikeStrategy strategy) {
+
+		return PaginateConfig<Product>.Create(b => b
+			.WithLimits(50, 50)
+			.WithTieBreaker(p => p.Id)
+			.WithLikeStrategy(strategy)
+			.Searchable("name", p => p.Name)
+			.Searchable("description", p => p.Description)
+			.Filterable("name", p => p.Name, PaginateFilterOperator.ILike, PaginateFilterOperator.StartsWith, PaginateFilterOperator.Contains, PaginateFilterOperator.Eq)
+		);
+
+	}
+
+	private static string NpgsqlSql(IPaginateLikeStrategy strategy, PaginateQuery request) {
+		using var context = new TestDbContext(new DbContextOptionsBuilder<TestDbContext>().UseNpgsql("Host=never-opened").Options);
+		return context.Products.ApplyPaginateFilters(request, ConfigWith(strategy)).Query.ToQueryString();
+	}
+
+	[Fact]
+	public async Task A_strategy_of_one_expression_builds_the_same_sql_as_the_shipped_shell() {
+
+		var strategy = PaginateLikeStrategy.Create((value, pattern) => EF.Functions.Like(value, pattern, PaginateLikeDefaults.EscapeCharacter));
+
+		await using var context = fixture.CreateContext();
+		string Sql(IPaginateLikeStrategy like) { return context.Products.ApplyPaginateFilters(Query.Search("50%"), ConfigWith(like)).Query.ToQueryString(); }
+
+		Assert.Equal(Sql(PaginateLikeDefaults.Portable), Sql(strategy));
+		Assert.Equal([4], (await context.Products.PageAsync<ProductDto>(Query.Search("50%"), ConfigWith(strategy))).Items.Select(item => item.Id));
+
+	}
+
+	[Fact]
+	public void The_options_of_an_expression_strategy_are_what_it_answers() {
+
+		Expression<Func<string, string, bool>> match = (value, pattern) => EF.Functions.Like(value, pattern, PaginateLikeDefaults.EscapeCharacter);
+
+		var plain = PaginateLikeStrategy.Create(match);
+		var full = PaginateLikeStrategy.Create(match, PaginateFilterOperator.StartsWith, Fullwidth);
+
+		Assert.Null(plain.PreferredExampleOperator);
+		Assert.Empty(plain.WildcardLookalikes);
+		Assert.Equal(PaginateFilterOperator.StartsWith, full.PreferredExampleOperator);
+		Assert.Equal(Fullwidth, full.WildcardLookalikes);
+		Assert.Throws<ArgumentNullException>(() => PaginateLikeStrategy.Create(null!));
+		Assert.Throws<ArgumentNullException>(() => PaginateLikeStrategy.Create(match, null, null!));
+
+	}
+
+	/// <summary>Written before the member existed, so it has to keep compiling and to name no character.</summary>
+	private sealed class StrategyWithoutLookalikes : IPaginateLikeStrategy {
+		public PaginateFilterOperator? PreferredExampleOperator => null;
+
+		public Expression BuildLike(Expression value, Expression pattern) { return PaginateLikeDefaults.Portable.BuildLike(value, pattern); }
+	}
+
+	private sealed class DerivedWithLookalikes() : PaginateLikeStrategyBase(((MethodCallExpression)PaginateLikeDefaults.Portable.BuildLike(Expression.Constant(""), Expression.Constant(""))).Method) {
+		public override PaginateFilterOperator? PreferredExampleOperator => null;
+
+		public override string WildcardLookalikes => Fullwidth;
+	}
+
+	[Fact]
+	public void The_characters_a_strategy_names_are_escaped_in_every_pattern_it_gets() {
+
+		Assert.Empty(((IPaginateLikeStrategy)new StrategyWithoutLookalikes()).WildcardLookalikes);
+		Assert.Empty(PaginateLikeDefaults.Portable.WildcardLookalikes);
+
+		using var context = fixture.CreateContext();
+		string Sql(IPaginateLikeStrategy like, PaginateQuery request) { return context.Products.ApplyPaginateFilters(request, ConfigWith(like)).Query.ToQueryString(); }
+
+		foreach (var request in new[] { Query.Search($"5{Fullwidth}"), Query.Filter("name", $"$ilike:5{Fullwidth}"), Query.Filter("name", $"$sw:5{Fullwidth}"), Query.Filter("name", $"$contains:5{Fullwidth}") }) {
+			Assert.Contains($"5\\{Fullwidth}%'", Sql(new DerivedWithLookalikes(), request), StringComparison.Ordinal);
+			Assert.Contains($"5{Fullwidth}%'", Sql(new StrategyWithoutLookalikes(), request), StringComparison.Ordinal);
+		}
+
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void A_character_named_twice_is_escaped_once(bool mayBeSqlServer) {
+		// A second escape character would leave the wildcard live: \\% is a literal backslash and then a wildcard.
+		Assert.Equal($"\\{Fullwidth}\\%", PaginateExpressionUtils.EscapeLikePattern($"{Fullwidth}%", mayBeSqlServer, $"{Fullwidth}{Fullwidth}%"));
+	}
+
+	[Fact]
+	public void Unaccent_wraps_both_the_column_and_the_pattern() {
+
+		string sql = NpgsqlSql(NpgsqlLikeStrategies.Unaccent, Query.Search("novak"));
+
+		Assert.Contains(@"unaccent(p.""Name"") ILIKE unaccent(@p) ESCAPE '\'", sql, StringComparison.Ordinal);
+		Assert.Contains(@"p.""Description"" IS NOT NULL AND unaccent(p.""Description"") ILIKE unaccent(@p) ESCAPE '\'", sql, StringComparison.Ordinal);
+		Assert.DoesNotContain("unaccent", NpgsqlSql(NpgsqlLikeStrategies.Unaccent, Query.Filter("name", "$eq:novak")), StringComparison.Ordinal);
+		Assert.Equal(PaginateFilterOperator.ILike, NpgsqlLikeStrategies.Unaccent.PreferredExampleOperator);
+
+	}
+
+	[Fact]
+	public void A_strategy_can_strip_the_pattern_alone() {
+
+		// For a column that already holds the text without diacritics; the sample in docs/src/integrations/postgresql/.
+		var strategy = PaginateLikeStrategy.Create((value, pattern) => EF.Functions.ILike(value, EF.Functions.Unaccent(pattern), PaginateLikeDefaults.EscapeCharacter), PaginateFilterOperator.ILike, NpgsqlLikeStrategies.Unaccent.WildcardLookalikes);
+
+		Assert.Contains(@"p.""Name"" ILIKE unaccent(@p) ESCAPE '\'", NpgsqlSql(strategy, Query.Filter("name", "$ilike:novák")), StringComparison.Ordinal);
+
+	}
+
+	[Fact]
+	public void The_published_ilike_strategy_is_the_one_UsePostgreSql_registers() {
+		Assert.Contains(@"p.""Name"" ILIKE @p ESCAPE '\'", NpgsqlSql(NpgsqlLikeStrategies.ILike, Query.Filter("name", "$ilike:novak")), StringComparison.Ordinal);
+		Assert.Throws<ArgumentNullException>(() => NpgsqlLikeStrategies.UnaccentWith(null!));
 	}
 
 }

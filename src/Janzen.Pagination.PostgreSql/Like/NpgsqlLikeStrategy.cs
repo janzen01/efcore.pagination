@@ -13,8 +13,7 @@ internal sealed class NpgsqlLikeStrategy() : PaginateLikeStrategyBase(ILikeMetho
 
 	// Read off a compiled call rather than looked up by name and arity: the compiler picks the overload, so a
 	// future provider release adding another four-parameter ILike cannot turn this into a startup-time
-	// TypeInitializationException naming this class instead of the overload that appeared. The sample in
-	// docs/src/integrations/postgresql/ shows a consumer strategy the same way.
+	// TypeInitializationException naming this class instead of the overload that appeared.
 	private readonly static MethodInfo ILikeMethod = ResolveILike();
 
 	private static MethodInfo ResolveILike() {

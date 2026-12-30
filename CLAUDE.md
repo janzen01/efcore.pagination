@@ -479,6 +479,14 @@ independent of each other — consumers pick the extensions they need:
   coupling is paid in full either way.
 - **A per-resource override exists**: `WithLikeStrategy(...)` on a config wins over the process-wide default
   and is resolved per query, which is what makes one process talking to two providers workable.
+- **`NpgsqlLikeStrategies` is where a PostgreSQL strategy is picked**: `ILike` (what `UsePostgreSql()` registers), `Unaccent`
+  (`unaccent(col) ILIKE unaccent(@p)`), and `UnaccentWith(function)` for an `IMMUTABLE` wrapper, the only form an index can
+  serve. `PaginateLikeStrategy.Create` in the core makes a strategy of one expression, so another comparison needs no new
+  package surface.
+- **A function around the pattern can bring a wildcard back after the escaping.** `unaccent` turns the fullwidth `％` into
+  `%`. A strategy names such characters in `WildcardLookalikes`, and `EscapeLikePattern` escapes them in the same single pass
+  as `%` and `_`; a second pass would escape the escape character. `PostgreSqlLegTests` reads the list for `unaccent` off
+  the server.
 
 ## Conventions
 - **net11.0-only**, `Nullable=enable`, `ImplicitUsings=enable` ([Directory.Build.props](Directory.Build.props)),

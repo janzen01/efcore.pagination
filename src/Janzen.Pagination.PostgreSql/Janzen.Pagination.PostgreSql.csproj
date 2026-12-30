@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <Description>PostgreSQL provider for Janzen.Pagination — case-insensitive search via native ILIKE.</Description>
-        <PackageTags>$(PackageTags);postgresql;postgres;npgsql;ilike</PackageTags>
+        <Description>PostgreSQL provider for Janzen.Pagination — case-insensitive search via native ILIKE, optionally ignoring diacritics.</Description>
+        <PackageTags>$(PackageTags);postgresql;postgres;npgsql;ilike;unaccent</PackageTags>
     </PropertyGroup>
 
     <ItemGroup>

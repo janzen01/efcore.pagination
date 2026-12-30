@@ -33,6 +33,12 @@ public abstract class PaginateLikeStrategyBase(MethodInfo likeMethod) : IPaginat
 	public abstract PaginateFilterOperator? PreferredExampleOperator { get; }
 
 	/// <summary>
+	///     The characters <c>likeMethod</c> turns into a wildcard or the escape character; none, unless a derived
+	///     strategy says otherwise. See <see cref="IPaginateLikeStrategy.WildcardLookalikes" />.
+	/// </summary>
+	public virtual string WildcardLookalikes => "";
+
+	/// <summary>
 	///     Calls the strategy's <c>EF.Functions</c> method on <paramref name="value" /> and <paramref name="pattern" />,
 	///     with <see cref="PaginateLikeDefaults.EscapeCharacter" /> as its escape character.
 	/// </summary>

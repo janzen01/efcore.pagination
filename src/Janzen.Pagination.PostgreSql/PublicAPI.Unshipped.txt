@@ -1,1 +1,5 @@
 #nullable enable
+Janzen.Pagination.PostgreSql.NpgsqlLikeStrategies
+static Janzen.Pagination.PostgreSql.NpgsqlLikeStrategies.ILike.get -> Janzen.Pagination.EntityFrameworkCore.Like.IPaginateLikeStrategy!
+static Janzen.Pagination.PostgreSql.NpgsqlLikeStrategies.Unaccent.get -> Janzen.Pagination.EntityFrameworkCore.Like.IPaginateLikeStrategy!
+static Janzen.Pagination.PostgreSql.NpgsqlLikeStrategies.UnaccentWith(System.Linq.Expressions.Expression<System.Func<string!, string?>!>! function) -> Janzen.Pagination.EntityFrameworkCore.Like.IPaginateLikeStrategy!

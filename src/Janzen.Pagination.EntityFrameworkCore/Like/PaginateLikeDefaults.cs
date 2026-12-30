@@ -9,10 +9,11 @@ namespace Janzen.Pagination.EntityFrameworkCore.Like;
 public static class PaginateLikeDefaults {
 
 	/// <summary>
-	///     The character the engine escapes <c>\</c>, <c>%</c>, <c>_</c>, and <c>[</c> with before handing a pattern
-	///     to a strategy, and on SQL Server also the characters a code page can turn into one of them. A strategy
-	///     must declare it as the explicit <c>ESCAPE</c> argument of the call it builds, or the escaping is read as
-	///     literal text — see <see cref="IPaginateLikeStrategy.BuildLike" />.
+	///     The character the engine escapes <c>\</c>, <c>%</c>, <c>_</c>, <c>[</c>, and the strategy's
+	///     <see cref="IPaginateLikeStrategy.WildcardLookalikes" /> with before handing it a pattern, and on SQL Server
+	///     also the characters a code page can turn into one of them. A strategy must declare it as the explicit
+	///     <c>ESCAPE</c> argument of the call it builds, or the escaping is read as literal text — see
+	///     <see cref="IPaginateLikeStrategy.BuildLike" />.
 	/// </summary>
 	// Expression-bodied, not an initialized auto-property, and that is not style. Constructing
 	// PortableLikeStrategy below runs PaginateLikeStrategyBase's type initializer, which reads this member back —

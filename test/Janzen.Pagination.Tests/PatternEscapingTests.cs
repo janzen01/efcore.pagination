@@ -6,7 +6,7 @@ namespace Janzen.Pagination.Tests;
 
 /// <summary>
 ///     The shared eight rows plus one whose name carries a literal backslash. Nothing about LIKE escaping is
-///     observable without such a row: a broken escape chain emits a pattern that still matches none of the
+///     observable without such a row: broken escaping emits a pattern that still matches none of the
 ///     eight, so every existing escaping assertion stays green while the escaping itself is inverted.
 /// </summary>
 public sealed class BackslashFixture : SqliteFixture {
@@ -14,15 +14,15 @@ public sealed class BackslashFixture : SqliteFixture {
 }
 
 /// <summary>
-///     The escape chain in <c>EscapeLikePattern</c> and the wildcard the two pattern branches append. Both are
-///     order-dependent in a way the code does not show, and both are what makes every other pattern guarantee in
-///     this library true — including the one that pathological patterns are unreachable from the query string,
-///     which holds only because the number of live wildcards is an engine-chosen constant rather than an input.
+///     What <c>EscapeLikePattern</c> escapes and the wildcard the two pattern branches append. Both are what makes every
+///     other pattern guarantee in this library true — including the one that pathological patterns are unreachable from
+///     the query string, which holds only because the number of live wildcards is an engine-chosen constant rather than
+///     an input.
 ///     <para>
-///         The escape character has to be replaced <b>first</b>. Escape the wildcard before it and the emitted
-///         pattern carries a literal backslash followed by a <i>live</i> wildcard — the caller's wildcard handed
-///         back. That reorder, and a dropped escape replacement, are what this class exists to catch, with a row
-///         that carries the escape character itself.
+///         Every character has to get its escape in <b>one</b> pass. Escape in several and an escape character added by one
+///         of them is escaped again by the next, so the emitted pattern carries a literal backslash followed by a
+///         <i>live</i> wildcard — the caller's wildcard handed back. That, and an unescaped escape character, are what this
+///         class exists to catch, with a row that carries the escape character itself.
 ///     </para>
 /// </summary>
 public sealed class PatternEscapingTests(BackslashFixture fixture) : IClassFixture<BackslashFixture> {
@@ -49,13 +49,11 @@ public sealed class PatternEscapingTests(BackslashFixture fixture) : IClassFixtu
 	}
 
 	[Fact]
-	public void The_escape_character_is_doubled_before_the_wildcards_are_escaped() {
+	public void Every_special_character_gets_exactly_one_escape_character() {
 
-		// One value carrying all four escapable characters, so the assertion fails on any reordering that does
-		// not keep the escape replacement first — rather than only on the ones a seeded row happens to expose.
-		// Swapping % with _, or _ with [, is byte-identical for every input and is correctly not caught here.
-		// Move the backslash out of first place and every character escaped before it acquires a second
-		// backslash, which under ESCAPE '\' reads as a literal backslash followed by the caller's live wildcard.
+		// One value carrying all four escapable characters, so the assertion fails on any of them, rather than only on the
+		// ones a seeded row happens to expose. A character escaped twice gets a second backslash, which under ESCAPE '\'
+		// reads as a literal backslash followed by the caller's live wildcard.
 		Assert.Equal(@"a\\b\%c\_d\[e", PaginateExpressionUtils.EscapeLikePattern(@"a\b%c_d[e"));
 
 	}
@@ -63,7 +61,7 @@ public sealed class PatternEscapingTests(BackslashFixture fixture) : IClassFixtu
 	[Fact]
 	public async Task A_literal_backslash_in_the_value_matches_the_row_that_contains_one() {
 
-		// A positive assertion, unlike the four Assert.Empty ones: drop the backslash replacement entirely and
+		// A positive assertion, unlike the four Assert.Empty ones: leave the backslash unescaped and
 		// the emitted pattern reads the pair as an escaped 'b', so it looks for "abc" and this row stops matching.
 		int[] inMemory = await InMemory(Query.Filter("name", @"$ilike:a\bc"));
 		int[] sqlite = await Sqlite(Query.Filter("name", @"$ilike:a\bc"));
@@ -75,7 +73,7 @@ public sealed class PatternEscapingTests(BackslashFixture fixture) : IClassFixtu
 
 	[Fact]
 	public async Task A_percent_in_the_value_cannot_reach_the_backslash_row() {
-		// Escape the wildcard before the escape character and the pattern becomes a literal 'a', a literal
+		// Escape the wildcard's own escape character as well and the pattern becomes a literal 'a', a literal
 		// backslash, a live wildcard and 'c' — which matches this row. Against the eight shared rows it matches
 		// nothing, which is why an assertion over those cannot see the difference.
 		Assert.Empty(await InMemory(Query.Filter("name", "$ilike:a%c")));
