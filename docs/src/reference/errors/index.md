@@ -178,7 +178,7 @@ messages can occur.
 | Message | `code` | Triggered by | Fix |
 |---------|--------|--------------|-----|
 | `Sort value 'x' must use the format 'field:ASC' or 'field:DESC'.` | `SortValueMalformed` | a `sortBy` value missing the `:direction` half | the direction is not optional |
-| `Sort direction 'x' is not supported.` | `SortDirectionUnknown` | a direction that is neither `ASC` nor `DESC` (case-insensitive) | no `asc nulls last` or similar |
+| `Sort direction 'x' is not supported.` | `SortDirectionUnknown` | a direction that is neither `ASC` nor `DESC` (case-insensitive) | no `asc nulls last` or similar; the configuration sets the [null order](../configuration/#null-order) |
 | `Too many sort fields; at most N are allowed.` | `TooManySortFields` | more `sortBy` values than `MaxSortFields` | only request-supplied sorts count — defaults and the tie-breaker do not |
 | `Sort for field 'x' is not configured.` | `SortFieldNotConfigured` | a name that was never declared `Sortable`, or is disabled by `.When(false)` | same rule as filters — identical message, and the same OpenAPI caveat |
 | `Sort field 'x' is specified more than once.` | `DuplicateSortField` | the same `sortBy` field repeated, whatever the directions | send each field once; the same rule as `searchBy`, so a typo cannot silently order by nothing |

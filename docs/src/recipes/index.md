@@ -129,9 +129,10 @@ the newest child row, and the list is still filtered, sorted, and paged on the s
 .Filterable("state", a => a.IsHidden ? "hidden" : a.Published > DateTimeOffset.UtcNow ? "scheduled" : "live",
     PaginateFilterOperator.Eq, PaginateFilterOperator.In
 )
-// A number of children, and a value of the newest one. The cast makes an article without comments a NULL.
+// A number of children, and a value of the newest one. The cast makes an article without comments
+// a NULL, and NullsLast keeps it at the end of the list.
 .Sortable("comments", a => a.Comments.Count)
-.Sortable("lastComment", a => a.Comments.Max(c => (DateTimeOffset?)c.CreatedAt))
+.Sortable("lastComment", a => a.Comments.Max(c => (DateTimeOffset?)c.CreatedAt)).NullsLast()
 ```
 
 ```http
@@ -140,8 +141,8 @@ GET /articles?filter.state=$in:scheduled,hidden&sortBy=lastComment:DESC
 
 Write the same expression into the projection, so the row shows what it was filtered by. An index on a plain column
 does not serve a derived value: over a large table give the database an index on the expression, or a generated column.
-A `NULL` sorts where the database puts it: on PostgreSQL first in a descending order, so the articles without comments
-would lead the list above.
+Without a [null order](/reference/configuration/#null-order) the database decides, and on PostgreSQL the articles without
+comments would lead the list above.
 
 A value that depends on the caller, such as "my own vote", is captured when the configuration is built. Such a
 configuration has to be built per request: unlike a role, the user is not something to cache by.

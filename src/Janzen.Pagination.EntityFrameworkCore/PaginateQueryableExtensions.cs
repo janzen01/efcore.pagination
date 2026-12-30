@@ -219,7 +219,7 @@ public static class PaginateQueryableExtensions {
 	///     non-empty branch, so a request that matched nothing — or asked for a page past the end — never had its
 	///     <c>sortBy</c> checked at all, and answered 200 to a name that does not exist.
 	/// </summary>
-	private static (IReadOnlyList<(LambdaExpression Selector, bool Descending)> Keys, IReadOnlyList<string> Tokens) ResolveSorts<TEntity>(
+	private static (IReadOnlyList<(LambdaExpression Selector, bool Descending, PaginateNullOrder Nulls)> Keys, IReadOnlyList<string> Tokens) ResolveSorts<TEntity>(
 		PaginateQuery request,
 		PaginateConfig<TEntity> config
 	) {
@@ -251,14 +251,14 @@ public static class PaginateQueryableExtensions {
 
 		}
 
-		List<(LambdaExpression Selector, bool Descending)> keys = [];
+		List<(LambdaExpression Selector, bool Descending, PaginateNullOrder Nulls)> keys = [];
 		List<string> tokens = [];
 
 		foreach (var sort in sorts) {
 
 			if (!config.TryGetSortableField(sort.Field, out var field)) throw new PaginateQueryException($"Sort for field '{sort.Field}' is not configured.") { Code = PaginateQueryError.SortFieldNotConfigured };
 
-			keys.Add((field.Selector, sort.Direction == PaginateSortDirection.Desc));
+			keys.Add((field.Selector, sort.Direction == PaginateSortDirection.Desc, field.NullOrder ?? PaginateNullOrder.ProviderDefault));
 			// The configured name, not the requested spelling: field lookup is case-insensitive, so echoing the
 			// request back would report 'COLOR:DESC' for a field the rest of the contract calls 'color'.
 			tokens.Add(PaginateExpressionUtils.FormatSort(field.Name, sort.Direction));
@@ -269,7 +269,7 @@ public static class PaginateQueryableExtensions {
 		// (Skip/Take over an unordered or ambiguous set is non-deterministic). Build() requires it, which is what
 		// makes this non-null and what deleted the runtime refusal that used to live here: a configuration
 		// defect is not a client error, and reporting it as one hid behind clients that happened to send sortBy.
-		keys.Add((config.TieBreakerSelector!, config.TieBreakerDirection == PaginateSortDirection.Desc));
+		keys.Add((config.TieBreakerSelector!, config.TieBreakerDirection == PaginateSortDirection.Desc, PaginateNullOrder.ProviderDefault));
 
 		return (keys, tokens);
 
@@ -344,7 +344,7 @@ public static class PaginateQueryableExtensions {
 
 	[RequiresUnreferencedCode(AotIncompatibleMessage)]
 	[RequiresDynamicCode(AotIncompatibleMessage)]
-	private static IQueryable<TEntity> ApplySorts<TEntity>(IQueryable<TEntity> query, IReadOnlyList<(LambdaExpression Selector, bool Descending)> sorts) {
+	private static IQueryable<TEntity> ApplySorts<TEntity>(IQueryable<TEntity> query, IReadOnlyList<(LambdaExpression Selector, bool Descending, PaginateNullOrder Nulls)> sorts) {
 
 		// Asked here rather than threaded down from Compose: sorting is resolved separately from the composed
 		// query, and one of the two callers has no context object to carry. A sort key crossing a navigation
@@ -357,12 +357,35 @@ public static class PaginateQueryableExtensions {
 		// separated.
 		bool inMemory = IsInMemory(query.Provider);
 
-		for (int index = 0; index < sorts.Count; index++) {
-			var selector = inMemory ? PaginateNullSafeRewriter.Rewrite(sorts[index].Selector) : sorts[index].Selector;
-			query = PaginateExpressionUtils.ApplyOrder(query, selector, sorts[index].Descending, index == 0, inMemory);
+		bool first = true;
+
+		foreach (var (declared, descending, nulls) in sorts) {
+
+			var selector = inMemory ? PaginateNullSafeRewriter.Rewrite(declared) : declared;
+
+			if (nulls != PaginateNullOrder.ProviderDefault && nulls != NativeNullOrder(query.Expression, descending, inMemory)) {
+				query = PaginateExpressionUtils.ApplyOrder(query, PaginateExpressionUtils.BuildNullKey(selector), nulls == PaginateNullOrder.First, first, inMemory);
+				first = false;
+			}
+
+			query = PaginateExpressionUtils.ApplyOrder(query, selector, descending, first, inMemory);
+			first = false;
+
 		}
 
 		return query;
+
+	}
+
+	// Where nulls go without being told, or null when the provider is not one of the four this is known for. The extra
+	// key is right everywhere, but it costs the sort its index, so it is left out where it would change nothing.
+	private static PaginateNullOrder? NativeNullOrder(Expression query, bool descending, bool inMemory) {
+
+		bool highest = !inMemory && MayBe("PostgreSQL", query);
+		bool lowest = inMemory || MayBe("SqlServer", query) || MayBe("Sqlite", query);
+		if (highest == lowest) return null;
+
+		return lowest == descending ? PaginateNullOrder.Last : PaginateNullOrder.First;
 
 	}
 

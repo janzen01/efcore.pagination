@@ -140,6 +140,8 @@ equal cannot swap places between pages.
 - A field that is not configured sortable (or is disabled for this caller via [`.When(...)`](../configuration/#when)) → `400 Sort for field 'x' is not configured.`
 - No `sortBy` at all → the config's `DefaultSortBy` entries, in declaration order.
 - The configured **tie-breaker is always appended last**, whichever of the two applied.
+- Rows without a value go where the database puts them, unless the config sets a [null order](../configuration/#null-order).
+  There is no syntax for it in the request.
 
 There is therefore always an ordering: a configuration cannot be built without a tie-breaker (see
 [`WithTieBreaker`](../configuration/#withtiebreaker)), so no request can reach an unordered page.

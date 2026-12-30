@@ -84,7 +84,7 @@ The config is a fluent builder rather than an object literal, and the mapping is
 | `relations: { … }` | not needed — the lambda names the navigation (`p => p.Author!.Name`), and a dotted field name is the convention; the [projection](/guide/projections/) decides what is loaded |
 | `select: [...]` | absent — the DTO decides |
 | `where: { … }` | absent — filter the `IQueryable` before paginating |
-| `nullSort: 'last'` | absent — null ordering is the provider's default |
+| `nullSort: 'last'` | `.WithDefaultNullOrder(PaginateNullOrder.Last)`, or `.NullsLast()` on one field; see [Null order](/reference/configuration/#null-order) |
 | `ignoreSearchByInQueryParam` | `.IgnoreSearchByInQueryParam()` |
 | `updateGlobalConfig({ defaultLimit })` | `PaginateConfigDefaults` — shared explicitly per config, or once via `.Shared`; a config always overrides it. See [Shared defaults](/reference/configuration/#shared-defaults) |
 

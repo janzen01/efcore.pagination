@@ -111,7 +111,7 @@ internal static class PaginateProjectionBuilder {
 			);
 		}
 
-		return !CanBeNull(sourceValue.Type, sourceMember)
+		return !PaginateExpressionUtils.CanBeNull(sourceValue.Type, sourceMember)
 			? convertedNestedValue
 			: throw new InvalidOperationException($"Cannot automatically project nullable source '{path}' into non-nullable target parameter '{parameter.Name}'.");
 
@@ -172,21 +172,6 @@ internal static class PaginateProjectionBuilder {
 
 	// Whether the CLR type can carry a null at all -- the precondition for comparing the value against one.
 	private static bool CanHoldNull(Type type) { return !type.IsValueType || type.GetNullableUnderlyingType() is not null; }
-
-	private static bool CanBeNull(Type type, MemberInfo member) {
-
-		if (type.GetNullableUnderlyingType() is not null) return true;
-		if (type.IsValueType) return false;
-
-		var context = new NullabilityInfoContext();
-
-		return member switch {
-			PropertyInfo property => context.Create(property).ReadState != NullabilityState.NotNull,
-			FieldInfo field => context.Create(field).ReadState != NullabilityState.NotNull,
-			_ => true
-		};
-
-	}
 
 	private static bool CanBeNull(Type type, ParameterInfo parameter) {
 		if (type.GetNullableUnderlyingType() is not null) return true;

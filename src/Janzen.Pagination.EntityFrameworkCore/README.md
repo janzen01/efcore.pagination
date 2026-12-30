@@ -79,6 +79,8 @@ var next = response.Meta.HasNextPage
 | `.WithLimits(default, max)` | `page`, `limit` | **Required** — there is no implicit page size, unless shared defaults supply one. |
 | `.Sortable(name, expr)` | `sortBy=name:ASC\|DESC` | Any expression the provider can put in `ORDER BY`. |
 | `.DefaultSortBy(name, dir)` | — | Used when the request sends no `sortBy`; the field must be sortable. |
+| `.NullsFirst()` / `.NullsLast()` | — | Where a sort by the preceding sortable field puts rows without a value, in either direction. |
+| `.WithDefaultNullOrder(order)` | — | The same for every sortable field that can be null. Unset, the database decides, and PostgreSQL does the opposite of SQL Server and SQLite. |
 | `.WithTieBreaker(expr)` | — | **Required** — unique key appended as the final ordering key on every query, so offset paging is deterministic. |
 | `.Searchable(name, expr)` | `search`, `searchBy=name` | Selector must return `string?`. |
 | `.Filterable(name, expr, ops…)` | `filter.name=$op:value` | At least one operator; the list is that field's allowlist. |
@@ -110,8 +112,8 @@ var next = response.Meta.HasNextPage
 
 ## Shared limits and guards
 
-Every limit and guard can come from a shared object instead of being retyped per resource — explicitly per
-config, or once at startup:
+Every limit and guard, and the null order, can come from a shared object instead of being retyped per resource —
+explicitly per config, or once at startup:
 
 ```csharp
 var defaults = new PaginateConfigDefaults { DefaultLimit = 25, MaxLimit = 100 };

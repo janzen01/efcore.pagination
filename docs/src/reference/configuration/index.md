@@ -238,8 +238,8 @@ shared default for it, unlike every other guard on this page.
 
 ## Shared defaults <Badge type="tip" text="10.1.0" />
 
-Every limit and guard above can come from a shared object instead of being retyped per configuration. Two
-ways in, and they compose:
+Every limit and guard above, and the [null order](#null-order) below, can come from a shared object instead of being
+retyped per configuration. Two ways in, and they compose:
 
 ```csharp
 var defaults = new PaginateConfigDefaults { DefaultLimit = 25, MaxLimit = 100, MaxSearchLength = 128 };
@@ -313,6 +313,49 @@ for callers who cannot see it.
 
 **Rejects at configuration time:** a null or whitespace `field`. The check that the field is also `Sortable`
 is deferred to the end of `Create` — see [above](#create-and-what-it-defers).
+
+### Null order <Badge type="tip" text="11.0.2" />
+
+```csharp
+.WithDefaultNullOrder(PaginateNullOrder.Last)               // every sortable field that can be null
+.Sortable("lastVisit", c => c.LastVisitAt).NullsLast()      // the sortable field right before it
+.Sortable("priority", c => c.Priority).NullsFirst()
+```
+
+Says where a sort puts the rows without a value. When nothing says it, the database decides, and they disagree:
+
+| | `ASC` | `DESC` |
+|---|---|---|
+| PostgreSQL | last | **first** |
+| SQLite, a plain `IQueryable`, SQL Server (by its documentation) | **first** | last |
+
+`NullsLast()` puts them at the end of the list and `NullsFirst()` at its start, whichever direction the request sorts in. A
+[`DefaultSortBy`](#defaultsortby) of the field follows it too. The order belongs to the resource: a request cannot ask for
+another one.
+
+- **Which fields the default reaches.** The ones that can be null: the type is nullable, or the value is read through a
+  member that is, as in `p => p.Category!.Name`. A field with an order of its own keeps it, and the tie-breaker is left
+  alone. A computed value counts by its type, so put `NullsLast()` on an aggregate that is an `int` in C# and still null in
+  SQL. A reference type from code without nullable annotations counts as nullable.
+- **For the whole application.** Set `NullOrder` in the [shared defaults](#shared-defaults). A configuration that wants the
+  database's own order back calls `WithDefaultNullOrder(PaginateNullOrder.ProviderDefault)`.
+- **What it costs.** Where one of the four above already sorts that way, the query does not change. Elsewhere, and on any
+  other database, the null test becomes a sort key of its own, in front of the value:
+
+```sql
+ORDER BY p."LastVisitAt" IS NULL, p."LastVisitAt" DESC, p."Id"
+```
+
+An index on the column alone does not serve that. On PostgreSQL this is `NullsLast()` with `DESC` and `NullsFirst()` with
+`ASC`; [the index for it](/recipes/performance/#index-the-sort-including-the-tie-breaker) is on the performance page.
+
+CockroachDB is reached through the PostgreSQL provider, and by default it sorts nulls the opposite way. The engine cannot
+tell the two apart, so `NullsLast()` does nothing for an ascending sort there, and neither does `NullsFirst()` for a
+descending one. Its session variable `null_ordered_last` gives it PostgreSQL's order; that combination is not tested here.
+
+**Rejects at configuration time:** `NullsFirst()` or `NullsLast()` with no sortable field right before it →
+`InvalidOperationException`, `NullsLast must be called immediately after the Sortable field it is for.` `ShowBadge` and
+`When` may stand between the two. `DefaultSortBy` may not, because the call would read as its own.
 
 ### `WithTieBreaker`
 
@@ -704,7 +747,7 @@ IPaginateConfig meta = provider.GetConfig();
 meta.DefaultLimit;        // int
 meta.MaxLimit;            // int
 meta.DefaultSortBy;       // IReadOnlyList<PaginateSort>                 — Field + Direction
-meta.SortableFields;      // IReadOnlyList<PaginateFieldMetadata>        — Name, Type, Badge?
+meta.SortableFields;      // IReadOnlyList<PaginateFieldMetadata>        — Name, Type, Badge?, NullOrder
 meta.SearchableFields;    // IReadOnlyList<PaginateFieldMetadata>
 meta.FilterableFields;    // IReadOnlyList<PaginateFilterFieldMetadata>  — + allowed Operators
 meta.MaxFilterValues; meta.ContainsLimit; meta.MaxFilterConditions; meta.MaxSortFields; meta.MaxSearchLength;
@@ -719,8 +762,8 @@ Four small records carry that metadata, and you will hold them if you build anyt
 | Type | Members | What it is |
 |------|---------|------------|
 | `PaginateSort` | `Field`, `Direction` | One entry of `DefaultSortBy`. `Direction` is a `PaginateSortDirection` (`Asc` / `Desc`). |
-| `PaginateFieldMetadata` | `Name`, `Type`, `Badge?` | A sortable or searchable field. `Type` is the selector's CLR type, which is what decides the documented type name and the example value. |
-| `PaginateFilterFieldMetadata` | the same three, plus `Operators` and `WholeDayZone?` | A filterable field. `Operators` is that field's allowlist, as a **set** — it carries no order, so sort it yourself if you are rendering it. `WholeDayZone` is the zone given to [`WholeDays`](#wholedays), and `null` where a date means no whole day. |
+| `PaginateFieldMetadata` | `Name`, `Type`, `Badge?`, `NullOrder` | A sortable or searchable field. `Type` is the selector's CLR type, which is what decides the documented type name and the example value. `NullOrder` is where a sort puts nulls, the configuration's [default](#null-order) included. |
+| `PaginateFilterFieldMetadata` | `Name`, `Type`, `Badge?`, plus `Operators` and `WholeDayZone?` | A filterable field. `Operators` is that field's allowlist, as a **set** — it carries no order, so sort it yourself if you are rendering it. `WholeDayZone` is the zone given to [`WholeDays`](#wholedays), and `null` where a date means no whole day. |
 | `PaginateBadge` | `Name`, `CssClass?` | What [`ShowBadge`](#showbadge) attached. `CssClass` is `null` for a badge declared without one. |
 
 `Type` is the raw CLR type, not a display name — a nullable field reports `Nullable<int>`, and it is up to

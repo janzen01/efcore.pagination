@@ -560,8 +560,16 @@ public sealed class PaginatedQueryOperationTransformer : IOpenApiOperationTransf
 	private static string BuildFieldDescription(IEnumerable<PaginateFieldMetadata> fields) {
 		return string.Join('\n', fields
 			.OrderBy(field => field.Name, StringComparer.Ordinal)
-			.Select(field => $"- `{field.Name}` (`{DescribeValueType(field.Type).Name}`){RenderBadge(field.Badge)}")
+			.Select(field => $"- `{field.Name}` (`{DescribeValueType(field.Type).Name}`{DescribeNullOrder(field.NullOrder)}){RenderBadge(field.Badge)}")
 		);
+	}
+
+	private static string DescribeNullOrder(PaginateNullOrder order) {
+		return order switch {
+			PaginateNullOrder.First => ", nulls first",
+			PaginateNullOrder.Last => ", nulls last",
+			_ => string.Empty
+		};
 	}
 
 	private static IEnumerable<string> BuildOperatorTokens(PaginateFilterFieldMetadata field) {

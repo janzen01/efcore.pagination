@@ -7,6 +7,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 using Npgsql;
 
+using System.Data.Common;
+
 namespace Janzen.Pagination.Tests;
 
 /// <summary>
@@ -302,12 +304,7 @@ public sealed class PostgreSqlLegTests(PostgreSqlFixture fixture) : IClassFixtur
 		await using var command = context.Products.ApplyPaginateFilters(Query.Search("pribram"), UnaccentConfig(strategy)).Query.CreateDbCommand();
 		Assert.Contains(@"f_unaccent(p.""Name"") ILIKE f_unaccent(@p)", command.CommandText, StringComparison.Ordinal);
 
-#pragma warning disable CA2100 // the text is EF Core's own, with its parameters still attached
-		command.CommandText = "EXPLAIN " + command.CommandText;
-#pragma warning restore CA2100
-		await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-		var plan = new List<string>();
-		while (await reader.ReadAsync(cancellationToken)) plan.Add(reader.GetString(0));
+		var plan = await Explain(command, cancellationToken);
 
 		Assert.Contains(plan, line => line.Contains("name_trgm", StringComparison.Ordinal));
 
@@ -327,6 +324,49 @@ public sealed class PostgreSqlLegTests(PostgreSqlFixture fixture) : IClassFixtur
 		).ToListAsync(TestContext.Current.CancellationToken);
 
 		Assert.Equal(string.Concat(characters), NpgsqlLikeStrategies.Unaccent.WildcardLookalikes);
+
+	}
+
+	[Theory(Skip = Gate, SkipUnless = nameof(IsAvailable))]
+	[MemberData(nameof(NullOrderTests.Orders), MemberType = typeof(NullOrderTests))]
+	public async Task Nulls_go_where_the_configuration_puts_them(string field, string direction, PaginateNullOrder order, int[] expected) {
+
+		await using var context = fixture.CreateContext();
+		var page = await context.Products.AsNoTracking().Where(p => p.Id <= 8)
+			.PageAsync<ProductDto>(Query.Sort($"{field}:{direction}"), NullOrderTests.Config(b => b.WithDefaultNullOrder(order)));
+
+		Assert.Equal(expected, page.Items.Select(item => item.Id));
+
+	}
+
+	/// <summary>The index of docs/src/recipes/performance/. The transaction is never committed, so it leaves with the context.</summary>
+	[Fact(Skip = Gate, SkipUnless = nameof(IsAvailable))]
+	public async Task An_index_over_the_null_test_and_the_column_serves_the_sort() {
+
+		var cancellationToken = TestContext.Current.CancellationToken;
+		await using var context = fixture.CreateContext();
+		await context.Database.BeginTransactionAsync(cancellationToken);
+		await context.Database.ExecuteSqlRawAsync("""CREATE INDEX retired_nulls_last ON "Products" (("RetiredOn" IS NULL), "RetiredOn" DESC, "Id"); SET LOCAL enable_seqscan = off; SET LOCAL enable_sort = off;""", cancellationToken);
+
+		await using var command = context.Products.ApplyPagination(Query.Sort("retiredOn:DESC"), NullOrderTests.Config(b => b.WithDefaultNullOrder(PaginateNullOrder.Last))).Query.CreateDbCommand();
+		var plan = await Explain(command, cancellationToken);
+
+		Assert.Contains(plan, line => line.Contains("Index Scan using retired_nulls_last", StringComparison.Ordinal));
+		Assert.DoesNotContain(plan, line => line.Contains("Sort", StringComparison.Ordinal));
+
+	}
+
+	private static async Task<List<string>> Explain(DbCommand command, CancellationToken cancellationToken) {
+
+#pragma warning disable CA2100 // the text is EF Core's own, with its parameters still attached
+		command.CommandText = "EXPLAIN " + command.CommandText;
+#pragma warning restore CA2100
+
+		await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+		var plan = new List<string>();
+		while (await reader.ReadAsync(cancellationToken)) plan.Add(reader.GetString(0));
+
+		return plan;
 
 	}
 
