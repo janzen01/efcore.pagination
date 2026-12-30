@@ -161,6 +161,21 @@ The first lambda picks the collection, the second picks the value on one element
 `EXISTS`. It is easy to miss because the need usually looks like "I have to write a custom endpoint for this"
 — a tag filter, an order filtered by who reviewed it, a document filtered by a recipient.
 
+When no operator says what the screen needs, such as one filter over two columns, write the condition yourself:
+
+```csharp
+// ?filter.person=$eq:nov  → the first or the last name contains "nov"
+.FilterableWhere<string>("person", (c, value) =>
+    PaginateFunctions.Matches(c.FirstName, value) || PaginateFunctions.Matches(c.LastName, value)
+)
+```
+
+`Matches` compares the way `search` does. [`FilterableWhere`](/reference/configuration/#filterablewhere) in the reference has
+the rest, and [`SearchableWhere`](/reference/configuration/#searchablewhere) is the same for `search`.
+
+A **search box** usually gets several words: `novak brno`, a name and a city. By default they are one piece of text;
+[`WithSearchMode`](/reference/configuration/#withsearchmode) makes each of them count on its own.
+
 ::: warning A caller can read what a caller can filter by
 Leaving a column out of the DTO does not hide it while a filter, a search, or a sort can use it. The response to
 `?filter.email=$sw:a` says whether an address starts with an `a`, and repeating that one letter at a time gives the

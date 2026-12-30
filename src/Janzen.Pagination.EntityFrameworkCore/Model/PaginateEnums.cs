@@ -31,6 +31,17 @@ public enum PaginateNullOrder {
 
 }
 
+/// <summary>How a <c>search</c> term is read.</summary>
+public enum PaginateSearchMode {
+
+	/// <summary>The term is one piece of text, spaces included, and one searchable field has to contain it. The default.</summary>
+	Phrase = 0,
+
+	/// <summary>The term is split into words, and each of them has to be found in at least one of the searched fields, not necessarily the same one.</summary>
+	AllWords = 1
+
+}
+
 /// <summary>
 ///     Filter operators. In the query string a filter is <c>filter.&lt;field&gt;={$not:}$op:value</c>, e.g.,
 ///     <c>filter.status=$eq:active</c> or <c>filter.age=$btw:18,65</c>.

@@ -3,7 +3,7 @@ using Janzen.Pagination.EntityFrameworkCore.Model;
 namespace Janzen.Pagination.EntityFrameworkCore.Configuration;
 
 /// <summary>
-///     The limits, guards, and null order a configuration falls back to for anything it does not set itself. Every member is
+///     The limits, guards, search mode, and null order a configuration falls back to for anything it does not set itself. Every member is
 ///     optional; an unset one keeps the engine's own default.
 /// </summary>
 /// <remarks>
@@ -63,6 +63,12 @@ public sealed record PaginateConfigDefaults {
 
 	/// <summary>Minimum characters in the <c>search</c> term, and in a string field's pattern filter. The engine's own default is 1.</summary>
 	public int? MinSearchLength { get; init; }
+
+	/// <summary>How a <c>search</c> term is read. The engine's own default is <see cref="PaginateSearchMode.Phrase" />.</summary>
+	public PaginateSearchMode? SearchMode { get; init; }
+
+	/// <summary>Maximum words in a <c>search</c> term read with <see cref="PaginateSearchMode.AllWords" />. The engine's own default is 8.</summary>
+	public int? MaxSearchWords { get; init; }
 
 	/// <summary>Maximum rows a request may skip. The engine's own default is no ceiling at all.</summary>
 	public int? MaxOffset { get; init; }

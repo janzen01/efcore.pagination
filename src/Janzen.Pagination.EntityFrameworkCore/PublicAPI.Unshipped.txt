@@ -1,20 +1,44 @@
 #nullable enable
+Janzen.Pagination.EntityFrameworkCore.Configuration.IPaginateConfig.MaxSearchWords.get -> int
+Janzen.Pagination.EntityFrameworkCore.Configuration.IPaginateConfig.SearchMode.get -> Janzen.Pagination.EntityFrameworkCore.Model.PaginateSearchMode
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfig<TEntity>.MaxSearchWords.get -> int
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfig<TEntity>.SearchMode.get -> Janzen.Pagination.EntityFrameworkCore.Model.PaginateSearchMode
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>.Describe(string! description) -> Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>!
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>.FilterableWhere<TValue>(string! name, System.Linq.Expressions.Expression<System.Func<TEntity, TValue, bool>!>! condition) -> Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>!
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>.NullsFirst() -> Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>!
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>.NullsLast() -> Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>!
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>.SearchableValue<TValue>(string! name, System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! selector) -> Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>!
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>.SearchableWhere(string! name, System.Linq.Expressions.Expression<System.Func<TEntity, string!, bool>!>! condition) -> Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>!
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>.WholeDays() -> Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>!
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>.WholeDays(System.TimeZoneInfo! zone) -> Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>!
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>.WithDefaultNullOrder(Janzen.Pagination.EntityFrameworkCore.Model.PaginateNullOrder order) -> Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>!
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>.WithSearchMode(Janzen.Pagination.EntityFrameworkCore.Model.PaginateSearchMode mode, int? maxWords = null) -> Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>!
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigDefaults.MaxSearchWords.get -> int?
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigDefaults.MaxSearchWords.init -> void
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigDefaults.NullOrder.get -> Janzen.Pagination.EntityFrameworkCore.Model.PaginateNullOrder?
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigDefaults.NullOrder.init -> void
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigDefaults.SearchMode.get -> Janzen.Pagination.EntityFrameworkCore.Model.PaginateSearchMode?
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigDefaults.SearchMode.init -> void
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateFieldMetadata.Description.get -> string?
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateFieldMetadata.Description.init -> void
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateFieldMetadata.NullOrder.get -> Janzen.Pagination.EntityFrameworkCore.Model.PaginateNullOrder
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateFieldMetadata.NullOrder.init -> void
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateFilterFieldMetadata.Description.get -> string?
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateFilterFieldMetadata.Description.init -> void
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateFilterFieldMetadata.WholeDayZone.get -> System.TimeZoneInfo?
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateFilterFieldMetadata.WholeDayZone.init -> void
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateFunctions
 Janzen.Pagination.EntityFrameworkCore.Like.IPaginateLikeStrategy.WildcardLookalikes.get -> string!
 Janzen.Pagination.EntityFrameworkCore.Like.PaginateLikeStrategy
 Janzen.Pagination.EntityFrameworkCore.Model.PaginateNullOrder
 Janzen.Pagination.EntityFrameworkCore.Model.PaginateNullOrder.First = 1 -> Janzen.Pagination.EntityFrameworkCore.Model.PaginateNullOrder
 Janzen.Pagination.EntityFrameworkCore.Model.PaginateNullOrder.Last = 2 -> Janzen.Pagination.EntityFrameworkCore.Model.PaginateNullOrder
 Janzen.Pagination.EntityFrameworkCore.Model.PaginateNullOrder.ProviderDefault = 0 -> Janzen.Pagination.EntityFrameworkCore.Model.PaginateNullOrder
+Janzen.Pagination.EntityFrameworkCore.Model.PaginateQueryError.TooManySearchWords = 32 -> Janzen.Pagination.EntityFrameworkCore.Model.PaginateQueryError
+Janzen.Pagination.EntityFrameworkCore.Model.PaginateSearchMode
+Janzen.Pagination.EntityFrameworkCore.Model.PaginateSearchMode.AllWords = 1 -> Janzen.Pagination.EntityFrameworkCore.Model.PaginateSearchMode
+Janzen.Pagination.EntityFrameworkCore.Model.PaginateSearchMode.Phrase = 0 -> Janzen.Pagination.EntityFrameworkCore.Model.PaginateSearchMode
+static Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateFunctions.Matches(string? text, string! value) -> bool
 static Janzen.Pagination.EntityFrameworkCore.Like.PaginateLikeStrategy.Create(System.Linq.Expressions.Expression<System.Func<string!, string!, bool>!>! match, Janzen.Pagination.EntityFrameworkCore.Model.PaginateFilterOperator? preferredExampleOperator = null, string! wildcardLookalikes = "") -> Janzen.Pagination.EntityFrameworkCore.Like.IPaginateLikeStrategy!
+static Janzen.Pagination.EntityFrameworkCore.Model.PaginateFilterOperators.GetToken(Janzen.Pagination.EntityFrameworkCore.Model.PaginateFilterOperator filterOperator) -> string!
 virtual Janzen.Pagination.EntityFrameworkCore.Like.PaginateLikeStrategyBase.WildcardLookalikes.get -> string!

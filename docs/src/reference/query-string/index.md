@@ -148,7 +148,7 @@ There is therefore always an ordering: a configuration cannot be built without a
 
 ## `search` and `searchBy`
 
-`search` matches a substring. It is case-insensitive on PostgreSQL with the `.PostgreSql` package (see
+`search` matches a substring, or [word by word](#searching-by-words) where the config says so. It is case-insensitive on PostgreSQL with the `.PostgreSql` package (see
 [PostgreSQL](/integrations/postgresql/)); without it the case behavior is the engine's, and it is **not the
 same on every leg** — the table under [`$ilike`](#ilike-and-contains-on-a-string-—-contains) is the single
 home for that. The term is matched against every configured searchable field and the results OR'd together:
@@ -209,6 +209,25 @@ WHERE "p"."Name" LIKE @p ESCAPE '\'
 - If the config declares no searchable fields at all, sending `search` is a `400`, not a no-op.
 - `IgnoreSearchByInQueryParam()` in the config makes `searchBy` ignored entirely; search then always spans all
   searchable fields.
+
+### Searching by words <Badge type="tip" text="11.0.2" />
+
+On a resource configured with [`WithSearchMode(PaginateSearchMode.AllWords)`](../configuration/#withsearchmode) the term is
+split into words, and each of them has to be found in at least one of the searched fields, not necessarily the same one:
+
+```http
+GET /products?search=gizmo%20shiny
+```
+
+```sql
+WHERE ("p"."Name" LIKE @p ESCAPE '\' OR ("p"."Description" IS NOT NULL AND "p"."Description" LIKE @p ESCAPE '\'))
+  AND ("p"."Name" LIKE @p1 ESCAPE '\' OR ("p"."Description" IS NOT NULL AND "p"."Description" LIKE @p1 ESCAPE '\'))
+```
+
+The order of the words does not matter, and everything above holds for each of them. More words than the config allows, 8 by
+default, are a `400`. `meta.search` echoes the whole term.
+
+### Search together with filters
 
 **Search and filters are AND'ed**, with the search block parenthesized as a unit:
 
@@ -485,8 +504,8 @@ WHERE EXISTS (SELECT 1 FROM "Reviews" AS "r" WHERE "p"."Id" = "r"."ProductId" AN
 
 Note what that means for a request combining two of them: `?filter.reviewer=$eq:ann&filter.rating=$gte:4`
 matches a product with a review by `ann` **and** a review rated 4 or better — not necessarily the same review.
-Each criterion gets its own `EXISTS`. When you need "the same element satisfies both", model it as one
-filterable field over a computed value.
+Each criterion gets its own `EXISTS`. When you need "the same element satisfies both", declare the two as one field with
+[`FilterableWhere`](../configuration/#filterablewhere).
 
 ### `$not` — negation
 
@@ -550,7 +569,8 @@ WHERE "p"."Status" = @p OR "p"."Status" = @p1
 
 Criteria on **different** fields are always joined with `AND`. There is no cross-field `OR` and no grouping /
 parentheses — that is a deliberate ceiling on how much query language is exposed. Combine on one field, and
-express anything richer as a dedicated filterable field.
+declare anything richer as a field of its own, which [`FilterableWhere`](../configuration/#filterablewhere) does with any
+condition.
 
 ```mermaid
 flowchart LR

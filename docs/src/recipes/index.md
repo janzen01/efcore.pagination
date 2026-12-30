@@ -210,29 +210,16 @@ public object Meta() {
         sortable     = config.SortableFields.Select(f => f.Name),
         searchable   = config.SearchableFields.Select(f => f.Name),
         filterable   = config.FilterableFields.Select(f => new {
-            name      = f.Name,
-            type      = f.Type.Name,
-            operators = f.Operators.Select(Token),
+            name        = f.Name,
+            type        = f.Type.Name,
+            description = f.Description,
+            operators   = f.Operators.Select(PaginateFilterOperators.GetToken),
         }),
     };
 
 }
-
-// What a client sends. The enum's own name, "GreaterThanOrEqual", is not a token of the query string.
-private static string Token(PaginateFilterOperator op) => op switch {
-    PaginateFilterOperator.Eq                 => "$eq",
-    PaginateFilterOperator.In                 => "$in",
-    PaginateFilterOperator.Null               => "$null",
-    PaginateFilterOperator.StartsWith         => "$sw",
-    PaginateFilterOperator.Contains           => "$contains",
-    PaginateFilterOperator.ILike              => "$ilike",
-    PaginateFilterOperator.GreaterThan        => "$gt",
-    PaginateFilterOperator.GreaterThanOrEqual => "$gte",
-    PaginateFilterOperator.LessThan           => "$lt",
-    PaginateFilterOperator.LessThanOrEqual    => "$lte",
-    PaginateFilterOperator.Between            => "$btw",
-    _ => throw new ArgumentOutOfRangeException(nameof(op), op, null),
-};
 ```
+
+`GetToken` <Badge type="tip" text="11.0.2" /> returns what a client sends: `$gte`, where the enum's own name is `GreaterThanOrEqual`.
 
 The same metadata is what the [OpenAPI transformer](/integrations/aspnetcore/#openapi) reads, so the two cannot disagree.

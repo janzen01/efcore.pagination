@@ -71,11 +71,27 @@ public interface IPaginateConfig {
 	/// <summary>
 	///     Minimum number of characters in the <c>search</c> term, measured after trimming, and in a <c>$ilike</c> /
 	///     <c>$sw</c> / <c>$contains</c> pattern on a string field, measured as sent; a shorter value is a 400
-	///     before the query runs. Defaults to 1 — any non-blank term runs, and an empty pattern never does. Set by
+	///     before the query runs. Under <see cref="PaginateSearchMode.AllWords" /> the longest word of the term is
+	///     measured. Defaults to 1 — any non-blank term runs, and an empty pattern never does. Set by
 	///     <see cref="PaginateConfigBuilder{TEntity}.WithMinSearchLength" />.
 	/// </summary>
 	/// <remarks>A default interface member so an existing external implementation of this interface keeps compiling.</remarks>
 	int MinSearchLength => 1;
+
+	/// <summary>
+	///     How the <c>search</c> term is read: as one piece of text, which is the default, or as words that all have to be
+	///     found. Set by <see cref="PaginateConfigBuilder{TEntity}.WithSearchMode" />.
+	/// </summary>
+	/// <remarks>A default interface member so an existing external implementation of this interface keeps compiling.</remarks>
+	PaginateSearchMode SearchMode => PaginateSearchMode.Phrase;
+
+	/// <summary>
+	///     Maximum number of words in the <c>search</c> term, a repeated one included; more is a 400. It applies only while
+	///     <see cref="SearchMode" /> is <see cref="PaginateSearchMode.AllWords" />. Defaults to 8, set by
+	///     <see cref="PaginateConfigBuilder{TEntity}.WithSearchMode" />.
+	/// </summary>
+	/// <remarks>A default interface member so an existing external implementation of this interface keeps compiling.</remarks>
+	int MaxSearchWords => 8;
 
 	/// <summary>
 	///     Maximum number of rows a request may skip — <c>(page - 1) × limit</c> — or <see langword="null" /> for no
@@ -110,8 +126,9 @@ public interface IPaginateConfig {
 	IReadOnlyList<PaginateFieldMetadata> SortableFields { get; }
 
 	/// <summary>
-	///     Metadata for every declared searchable field — public name, always <c>string</c> as the type, and optional
-	///     <see cref="PaginateBadge" />. The ASP.NET Core OpenAPI transformer turns it into the <c>searchBy</c> enum,
+	///     Metadata for every declared searchable field — public name, the type of its value, and optional
+	///     <see cref="PaginateBadge" />. The type is <c>string</c> except on a field declared with
+	///     <see cref="PaginateConfigBuilder{TEntity}.SearchableValue{TValue}" />. The ASP.NET Core OpenAPI transformer turns it into the <c>searchBy</c> enum,
 	///     which it omits entirely when <see cref="IgnoreSearchByInQueryParam" /> is set. A field disabled by
 	///     <see cref="PaginateConfigBuilder{TEntity}.When" /> is still listed.
 	/// </summary>
@@ -227,13 +244,14 @@ public sealed record PaginateBadge(string Name, string? CssClass);
 ///     Read-only view of one declared sortable or searchable field, as listed by
 ///     <see cref="IPaginateConfig.SortableFields" /> and <see cref="IPaginateConfig.SearchableFields" />:
 ///     <paramref name="Name" /> is the field name as used in <c>sortBy</c> or <c>searchBy</c>,
-///     <paramref name="Type" /> the sort selector's value type — always <c>typeof(string)</c> on a searchable field —
+///     <paramref name="Type" /> the type of the field's value — <c>typeof(string)</c> on a searchable field unless
+///     <c>SearchableValue</c> declared it —
 ///     and <paramref name="Badge" /> the optional <see cref="PaginateBadge" />. Use when documenting or introspecting
 ///     a config yourself, the way the OpenAPI transformer does. Conditional fields are listed whatever their
 ///     <c>When(...)</c> condition.
 /// </summary>
 /// <param name="Name">The field name as used in <c>sortBy</c> or <c>searchBy</c>. Matched case-insensitively.</param>
-/// <param name="Type">The sort selector's value type; always <c>typeof(string)</c> for a searchable field.</param>
+/// <param name="Type">The type of the field's value; <c>typeof(string)</c> for a searchable field unless <c>SearchableValue</c> declared it.</param>
 /// <param name="Badge">Optional presentation chip for the generated docs, or <see langword="null" />.</param>
 public sealed record PaginateFieldMetadata(string Name, Type Type, PaginateBadge? Badge = null) {
 
@@ -243,6 +261,9 @@ public sealed record PaginateFieldMetadata(string Name, Type Type, PaginateBadge
 	///     be null, and on a searchable field.
 	/// </summary>
 	public PaginateNullOrder NullOrder { get; init; }
+
+	/// <summary>What the field means, as given to <see cref="PaginateConfigBuilder{TEntity}.Describe" />, or <see langword="null" />.</summary>
+	public string? Description { get; init; }
 
 }
 
@@ -268,6 +289,12 @@ public sealed record PaginateFilterFieldMetadata(string Name, Type Type, IReadOn
 	/// </summary>
 	public TimeZoneInfo? WholeDayZone { get; init; }
 
+	/// <summary>What the field means, as given to <see cref="PaginateConfigBuilder{TEntity}.Describe" />, or <see langword="null" />.</summary>
+	public string? Description { get; init; }
+
+	// The shortest value the field takes, where it measures every value and not only a pattern: a text given to FilterableWhere.
+	internal int? MinValueLength { get; init; }
+
 	/// <summary>
 	///     Compares two field descriptions by value, <see cref="Operators" /> included and as a <b>set</b>, so the
 	///     order it was declared in does not decide the answer. Written by hand because the synthesized version
@@ -288,6 +315,8 @@ public sealed record PaginateFilterFieldMetadata(string Name, Type Type, IReadOn
 			&& Type == other.Type
 			&& Badge == other.Badge
 			&& Equals(WholeDayZone, other.WholeDayZone)
+			&& Description == other.Description
+			&& MinValueLength == other.MinValueLength
 			&& PaginateStructuralEquality.SetEquals(Operators, other.Operators);
 
 	}
@@ -301,6 +330,8 @@ public sealed record PaginateFilterFieldMetadata(string Name, Type Type, IReadOn
 		hash.Add(Type);
 		hash.Add(Badge);
 		hash.Add(WholeDayZone);
+		hash.Add(Description);
+		hash.Add(MinValueLength);
 		hash.Add(PaginateStructuralEquality.SetHash(Operators));
 
 		return hash.ToHashCode();
@@ -351,6 +382,8 @@ public sealed class PaginateConfig<TEntity> : IPaginateConfig {
 		MaxSortFields = limits.MaxSortFields;
 		MaxSearchLength = limits.MaxSearchLength;
 		MinSearchLength = limits.MinSearchLength;
+		SearchMode = limits.SearchMode;
+		MaxSearchWords = limits.MaxSearchWords;
 		MaxOffset = limits.MaxOffset;
 		UnlimitedMaxRows = limits.UnlimitedMaxRows;
 		DefaultSortBy = defaultSortBy;
@@ -365,17 +398,21 @@ public sealed class PaginateConfig<TEntity> : IPaginateConfig {
 
 		SortableFields = [
 			.. sortableFields.Values
-				.Select(field => new PaginateFieldMetadata(field.Name, field.Type, field.Badge) { NullOrder = field.NullOrder ?? PaginateNullOrder.ProviderDefault })
+				.Select(field => new PaginateFieldMetadata(field.Name, field.Type, field.Badge) { NullOrder = field.NullOrder ?? PaginateNullOrder.ProviderDefault, Description = field.Description })
 		];
 
 		SearchableFields = [
 			.. searchableFields.Values
-				.Select(field => new PaginateFieldMetadata(field.Name, typeof(string), field.Badge))
+				.Select(field => new PaginateFieldMetadata(field.Name, field.Type, field.Badge) { Description = field.Description })
 		];
 
 		FilterableFields = [
 			.. filterableFields.Values
-				.Select(field => new PaginateFilterFieldMetadata(field.Name, field.Type, field.Operators, field.Badge) { WholeDayZone = field.WholeDayZone })
+				.Select(field => new PaginateFilterFieldMetadata(field.Name, field.Type, field.Operators, field.Badge) {
+					WholeDayZone = field.WholeDayZone,
+					Description = field.Description,
+					MinValueLength = field.GetMinValueLength(MinSearchLength)
+				})
 		];
 
 		// The sort side of _defaultSearchFields, and for the same reason: a default sort disabled by When(false)
@@ -410,6 +447,12 @@ public sealed class PaginateConfig<TEntity> : IPaginateConfig {
 
 	/// <inheritdoc />
 	public int MinSearchLength { get; }
+
+	/// <inheritdoc />
+	public PaginateSearchMode SearchMode { get; }
+
+	/// <inheritdoc />
+	public int MaxSearchWords { get; }
 
 	/// <inheritdoc />
 	public int? MaxOffset { get; }
@@ -501,6 +544,7 @@ public sealed class PaginateConfigBuilder<TEntity> {
 	private const int DefaultMaxSortFields = 5;
 	private const int DefaultMaxSearchLength = 256;
 	private const int DefaultMinSearchLength = 1;
+	private const int DefaultMaxSearchWords = 8;
 	private readonly List<PaginateSort> _defaultSortBy = [];
 	private readonly Dictionary<string, PaginateFilterField> _filterableFields = new(StringComparer.OrdinalIgnoreCase);
 	private readonly Dictionary<string, PaginateSearchField<TEntity>> _searchableFields = new(StringComparer.OrdinalIgnoreCase);
@@ -518,6 +562,8 @@ public sealed class PaginateConfigBuilder<TEntity> {
 	private int? _maxSortFields;
 	private int? _maxSearchLength;
 	private int? _minSearchLength;
+	private PaginateSearchMode? _searchMode;
+	private int? _maxSearchWords;
 	private int? _maxOffset;
 	private int? _unlimitedMaxRows;
 	private LambdaExpression? _tieBreakerSelector;
@@ -601,6 +647,24 @@ public sealed class PaginateConfigBuilder<TEntity> {
 	}
 
 	/// <summary>
+	///     Sets how a <c>search</c> term is read. With <see cref="PaginateSearchMode.AllWords" /> it is split into words and
+	///     each of them has to be found in at least one of the searched fields, so <c>novak brno</c> finds a row with the name in one
+	///     field and the city in another. Unset, the term is one piece of text, spaces included.
+	/// </summary>
+	/// <remarks>
+	///     More than <paramref name="maxWords" /> words are a 400; left out, it falls through to the shared defaults and then
+	///     to 8. <see cref="WithMinSearchLength" /> then asks the longest word, so a name with an initial still runs. The filter operators
+	///     are not affected.
+	/// </remarks>
+	public PaginateConfigBuilder<TEntity> WithSearchMode(PaginateSearchMode mode, int? maxWords = null) {
+		if (maxWords <= 0) throw new ArgumentOutOfRangeException(nameof(maxWords), "Max words must be greater than zero.");
+
+		_searchMode = mode;
+		_maxSearchWords = maxWords ?? _maxSearchWords;
+		return this;
+	}
+
+	/// <summary>
 	///     Caps how many rows a request may skip — <c>(page - 1) × limit</c>. A deeper page is rejected with a 400
 	///     before anything is counted or fetched, because the check is arithmetic. Unset by default.
 	/// </summary>
@@ -644,9 +708,7 @@ public sealed class PaginateConfigBuilder<TEntity> {
 
 		var field = new PaginateSortField(name, selector, typeof(TValue));
 		_sortableFields[name] = field;
-		_lastField = field;
-		_defaultSortFollowsLastField = false;
-		return this;
+		return Declare(field);
 
 	}
 
@@ -755,10 +817,48 @@ public sealed class PaginateConfigBuilder<TEntity> {
 		ArgumentException.ThrowIfNullOrWhiteSpace(name);
 		ArgumentNullException.ThrowIfNull(selector);
 
-		var field = new PaginateSearchField<TEntity>(name, selector);
-		_searchableFields[name] = field;
-		_lastField = field;
-		return this;
+		return DeclareSearch(new PaginateTextSearchField<TEntity>(name, selector));
+
+	}
+
+	/// <summary>
+	///     Declares a field <c>search</c> finds by its whole value, e.g., an order number beside the customer's name:
+	///     <c>.SearchableValue("number", x =&gt; x.Number)</c>. The term is read like a filter value of the same type and compared
+	///     like <c>$eq</c>, so an index on the column serves it. A term that is no value of the type leaves this field out; the other
+	///     searched fields decide.
+	/// </summary>
+	/// <remarks>
+	///     A part of a number is found with <see cref="Searchable" /> over <c>x =&gt; x.Number.ToString()</c>, which no index on
+	///     the column serves. Throws for a type nothing can read a value into.
+	/// </remarks>
+	[RequiresUnreferencedCode(PaginateQueryableExtensions.AotIncompatibleMessage)]
+	[RequiresDynamicCode(PaginateQueryableExtensions.AotIncompatibleMessage)]
+	public PaginateConfigBuilder<TEntity> SearchableValue<TValue>(string name, Expression<Func<TEntity, TValue>> selector) {
+
+		ArgumentException.ThrowIfNullOrWhiteSpace(name);
+		ArgumentNullException.ThrowIfNull(selector);
+
+		return DeclareSearch(new PaginateValueSearchField<TEntity, TValue>(name, selector));
+
+	}
+
+	/// <summary>
+	///     Declares a field <c>search</c> finds by a condition of your own over the row and the term, e.g., a text in a child row:
+	///     <c>.SearchableWhere("tags", (x, term) =&gt; x.Tags.Any(t =&gt; PaginateFunctions.Matches(t.Name, term)))</c>. It joins
+	///     the other searched fields with <c>OR</c> and takes part in <c>searchBy</c> as they do.
+	/// </summary>
+	/// <remarks>
+	///     The term is trimmed, within the length guards, and sent as a parameter; under <see cref="PaginateSearchMode.AllWords" /> the
+	///     condition gets one word at a time. Compare text with <see cref="PaginateFunctions.Matches" />, which compares the way the
+	///     other fields do. The database has to be able to translate the condition, and on a plain <see cref="IQueryable" /> it runs as
+	///     written, so a missing parent in it throws.
+	/// </remarks>
+	public PaginateConfigBuilder<TEntity> SearchableWhere(string name, Expression<Func<TEntity, string, bool>> condition) {
+
+		ArgumentException.ThrowIfNullOrWhiteSpace(name);
+		ArgumentNullException.ThrowIfNull(condition);
+
+		return DeclareSearch(new PaginatePredicateSearchField<TEntity>(name, condition));
 
 	}
 
@@ -815,10 +915,7 @@ public sealed class PaginateConfigBuilder<TEntity> {
 		ArgumentException.ThrowIfNullOrWhiteSpace(name);
 		ArgumentNullException.ThrowIfNull(selector);
 
-		var field = new PaginateScalarFilterField<TEntity, TValue>(name, selector, typeof(TValue), BuildOperatorSet(operators));
-		_filterableFields[name] = field;
-		_lastField = field;
-		return this;
+		return DeclareFilter(new PaginateScalarFilterField<TEntity, TValue>(name, selector, typeof(TValue), BuildOperatorSet(operators)));
 	}
 
 	/// <summary>
@@ -837,9 +934,44 @@ public sealed class PaginateConfigBuilder<TEntity> {
 		ArgumentNullException.ThrowIfNull(collectionSelector);
 		ArgumentNullException.ThrowIfNull(valueSelector);
 
-		var field = new PaginateCollectionFilterField<TEntity, TElement>(name, collectionSelector, valueSelector, typeof(TValue), BuildOperatorSet(operators));
-		_filterableFields[name] = field;
+		return DeclareFilter(new PaginateCollectionFilterField<TEntity, TElement>(name, collectionSelector, valueSelector, typeof(TValue), BuildOperatorSet(operators)));
+	}
+
+	/// <summary>
+	///     Declares a filter with a condition of your own over the row and the value of the request, e.g., one filter over two
+	///     columns: <c>.FilterableWhere&lt;string&gt;("person", (x, value) =&gt; PaginateFunctions.Matches(x.FirstName, value) ||
+	///     PaginateFunctions.Matches(x.LastName, value))</c>. A client sends <c>filter.person=$eq:nov</c>; <c>$eq</c> is the only
+	///     operator, and <c>$not</c>, <c>$and</c>, and <c>$or</c> work around it.
+	/// </summary>
+	/// <remarks>
+	///     <typeparamref name="TValue" /> has to be written out, because the compiler cannot infer it. The value is parsed like any
+	///     other filter value and sent as a parameter. A text must not be empty nor longer than <c>MaxSearchLength</c>, and where it goes
+	///     to <see cref="PaginateFunctions.Matches" /> it has to reach <see cref="WithMinSearchLength" /> as well. The database has to be
+	///     able to translate the condition, and on a plain <see cref="IQueryable" /> it runs as written, so a missing parent in it
+	///     throws.
+	/// </remarks>
+	[RequiresUnreferencedCode(PaginateQueryableExtensions.AotIncompatibleMessage)]
+	[RequiresDynamicCode(PaginateQueryableExtensions.AotIncompatibleMessage)]
+	public PaginateConfigBuilder<TEntity> FilterableWhere<TValue>(string name, Expression<Func<TEntity, TValue, bool>> condition) {
+		ArgumentException.ThrowIfNullOrWhiteSpace(name);
+		ArgumentNullException.ThrowIfNull(condition);
+
+		return DeclareFilter(new PaginatePredicateFilterField<TEntity, TValue>(name, condition));
+	}
+
+	private PaginateConfigBuilder<TEntity> DeclareSearch(PaginateSearchField<TEntity> field) {
+		_searchableFields[field.Name] = field;
+		return Declare(field);
+	}
+
+	private PaginateConfigBuilder<TEntity> DeclareFilter(PaginateFilterField field) {
+		_filterableFields[field.Name] = field;
+		return Declare(field);
+	}
+
+	private PaginateConfigBuilder<TEntity> Declare(IPaginateFieldTarget field) {
 		_lastField = field;
+		_defaultSortFollowsLastField = false;
 		return this;
 	}
 
@@ -866,6 +998,23 @@ public sealed class PaginateConfigBuilder<TEntity> {
 		if (_lastField is not PaginateFilterField field) throw new InvalidOperationException("WholeDays must be called immediately after a Filterable or FilterableMany field.");
 
 		field.UseWholeDays(zone);
+		return this;
+
+	}
+
+	/// <summary>
+	///     Says what the field declared immediately before this call means, e.g., <c>.Describe("Publication time in UTC.")</c>. The
+	///     text is in the field's metadata and in the generated OpenAPI document, where Markdown is rendered. It belongs to that one
+	///     declaration: a field that is both sortable and filterable is described at each of them.
+	/// </summary>
+	public PaginateConfigBuilder<TEntity> Describe(string description) {
+
+		ArgumentException.ThrowIfNullOrWhiteSpace(description);
+		if (_lastField is null || _defaultSortFollowsLastField) {
+			throw new InvalidOperationException("Describe must be called immediately after the Sortable, Searchable, or Filterable field it is for.");
+		}
+
+		_lastField.Description = description;
 		return this;
 
 	}
@@ -947,6 +1096,8 @@ public sealed class PaginateConfigBuilder<TEntity> {
 			Resolve(_maxSortFields, d => d.MaxSortFields) ?? DefaultMaxSortFields,
 			Resolve(_maxSearchLength, d => d.MaxSearchLength) ?? DefaultMaxSearchLength,
 			Resolve(_minSearchLength, d => d.MinSearchLength) ?? DefaultMinSearchLength,
+			Resolve(_searchMode, d => d.SearchMode) ?? PaginateSearchMode.Phrase,
+			Resolve(_maxSearchWords, d => d.MaxSearchWords) ?? DefaultMaxSearchWords,
 			Resolve(_maxOffset, d => d.MaxOffset),
 			_unlimitedMaxRows
 		);
@@ -956,6 +1107,7 @@ public sealed class PaginateConfigBuilder<TEntity> {
 		Positive(limits.MaxSortFields, nameof(PaginateConfigDefaults.MaxSortFields));
 		Positive(limits.MaxSearchLength, nameof(PaginateConfigDefaults.MaxSearchLength));
 		Positive(limits.MinSearchLength, nameof(PaginateConfigDefaults.MinSearchLength));
+		Positive(limits.MaxSearchWords, nameof(PaginateConfigDefaults.MaxSearchWords));
 
 		if (limits.MaxOffset < 0) throw new InvalidOperationException($"{nameof(PaginateConfigDefaults.MaxOffset)} must not be negative.");
 
@@ -1036,6 +1188,8 @@ internal readonly record struct PaginateLimits(
 	int MaxSortFields,
 	int MaxSearchLength,
 	int MinSearchLength,
+	PaginateSearchMode SearchMode,
+	int MaxSearchWords,
 	int? MaxOffset,
 	int? UnlimitedMaxRows
 );

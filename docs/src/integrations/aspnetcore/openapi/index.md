@@ -53,14 +53,14 @@ Six parameters plus a `400`, in this order:
 | `page` | `integer`, minimum `1`, default `1` | `WithMaxOffset` |
 | `limit` | `integer`, minimum `1`, **maximum `MaxLimit`**, default `DefaultLimit` — or a `oneOf` of that range and `-1` where the resource called `AllowUnlimited` | `WithLimits`, `AllowUnlimited` |
 | `sortBy` | `array` of `string`, exploded, **enum of every `field:ASC` / `field:DESC`**, maximum `MaxSortFields` items | `Sortable`, `DefaultSortBy`, `WithGuards` |
-| `search` | `string`, maximum `MaxSearchLength` characters | `Searchable`, `WithGuards` |
-| `searchBy` | `array` of `string`, exploded, enum of the searchable names | `Searchable` |
-| `filter.<field>` | `array` of `string`, exploded, one parameter **per filterable field** | `Filterable`, `FilterableMany`, `WithGuards` |
+| `search` | `string`, maximum `MaxSearchLength` characters | `Searchable`, `SearchableValue`, `SearchableWhere`, `WithGuards`, `WithSearchMode` |
+| `searchBy` | `array` of `string`, exploded, enum of the searchable names | the same three declarations |
+| `filter.<field>` | `array` of `string`, exploded, one parameter **per filterable field** | `Filterable`, `FilterableMany`, `FilterableWhere`, `WithGuards` |
 | `400` response | `application/problem+json` with `type` / `title` / `status` / `detail` / `code`, plus `traceId` where the app sends one | fixed |
 
 Four conditions worth knowing:
 
-- **Both search parameters are omitted** when the config declares no `Searchable` field at all. There is no
+- **Both search parameters are omitted** when the config declares no searchable field at all. There is no
   free-text surface to document: `search` would advertise an input whose only possible answer is a `400`, and
   `searchBy` one with nothing to narrow.
 - **`searchBy` alone is omitted** when the config calls
@@ -72,7 +72,8 @@ Four conditions worth knowing:
   `limit` and `search` rows above name a builder method rather than saying "fixed": `page` under
   [`WithMaxOffset`](/reference/configuration/#withmaxoffset), `limit` under
   [`AllowUnlimited`](/reference/configuration/#allowunlimited), and `search` under
-  [`WithMinSearchLength`](/reference/configuration/#withminsearchlength) above 1. An unguarded resource says
+  [`WithMinSearchLength`](/reference/configuration/#withminsearchlength) above 1 and where it is
+  [read word by word](/reference/configuration/#withsearchmode). An unguarded resource says
   nothing extra, so adding one of those calls shows up as a description diff in a committed artifact.
 
 A field declared with [`WholeDays`](/reference/configuration/#wholedays) says that a date without a time stands for the
@@ -85,11 +86,11 @@ The `limit` schema only grows a `oneOf` on a resource that called
 description advertises `-1` and a flat `minimum: 1` beside it is a contradiction a gateway acts on. Everywhere
 else the parameter keeps the single range it always had, because `-1` really is a `400` there.
 
-All ten [guards](/reference/configuration/#guards) reach the document. Five of them are expressible as
+All eleven [guards](/reference/configuration/#guards) reach the document. Five of them are expressible as
 JSON Schema and are published that way — `MaxLimit` as `maximum`, `MaxSortFields` as `maxItems` and
 `MaxSearchLength` as `maxLength`, alongside `DefaultLimit` as the `default` and `UnlimitedMaxRows` as the
 `-1` branch of the `oneOf` above. The rest have no keyword that fits and are published as a sentence
-instead: `MaxOffset` on `page`, `MinSearchLength` on `search`, `MaxFilterValues` /
+instead: `MaxOffset` on `page`, `MinSearchLength` and `MaxSearchWords` on `search`, `MaxFilterValues` /
 `MaxFilterConditions` on every `filter.<field>`, and `ContainsLimit` on a collection field that grants `$contains`. The `page` minimum is not on either list: it is a hard 1
 the engine does not let a resource move, so there is no guard behind it to publish. A validating gateway therefore turns away
 at the edge only what the engine already answers with a `400` — with one caveat: the engine measures the
@@ -144,6 +145,8 @@ filterable decimal and `status` as an enum:
 ```
 
 A field whose [null order](/reference/configuration/#null-order) the config sets says so: `` `lastVisit` (`date-time`, nulls last) ``.
+In the list of `searchBy`, a field [found by its whole value](/reference/configuration/#searchablevalue) does:
+`` `number` (`integer`, whole value) ``.
 
 **`filter.status`** spells out the grammar and the operators *that field* allows:
 
@@ -215,6 +218,20 @@ Two operators are not spelled `$operator:value`, because the engine does not acc
 carries no value and is exemplified bare; `$btw` takes exactly two comma-separated bounds and is exemplified
 with both.
 
+## Descriptions <Badge type="tip" text="11.0.2" />
+
+[`Describe`](/reference/configuration/#describe) says what a field means. On a filter the text is a paragraph under its name,
+where Markdown is rendered; a sortable or searchable field gets it in its bullet, on one line:
+
+```csharp
+.Sortable("rank", p => p.Rank).Describe("Position in the catalog, 1 is the first.")
+```
+
+> - `rank` (`integer`): Position in the catalog, 1 is the first.
+
+A filter declared with [`FilterableWhere`](/reference/configuration/#filterablewhere) is worth describing always: the document
+can only say that it takes `$eq`.
+
 ## Badges
 
 [`ShowBadge`](/reference/configuration/#showbadge) appends an inline `<code>` chip to the description of the
@@ -250,3 +267,77 @@ where the rejection is deliberately indistinguishable from an unknown field.
 
 That asymmetry is the reason `.When(...)` insists on a badge: the parameter is visible to everyone, so the
 restriction has to be visible too.
+
+## An operator list a program can read <Badge type="tip" text="11.0.2" />
+
+The descriptions are for people. A client that builds its filter controls from the document needs the operators and the values
+of an enum as data, so that nobody copies them by hand. An operation transformer of your own adds them, with public members
+only:
+
+```csharp
+public sealed class FilterMetadataTransformer : IOpenApiOperationTransformer {
+
+    private readonly static JsonSerializerOptions EnumNames = new() {
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    public Task TransformAsync(
+        OpenApiOperation operation,
+        OpenApiOperationTransformerContext context,
+        CancellationToken cancellationToken
+    ) {
+
+        var attribute = context.Description.ActionDescriptor.EndpointMetadata
+            .OfType<PaginatedQueryAttribute>()
+            .FirstOrDefault();
+        if (attribute is null) return Task.CompletedTask;
+
+        var provider = (IPaginateConfigProvider)ActivatorUtilities.GetServiceOrCreateInstance(
+            context.ApplicationServices,
+            attribute.ConfigProviderType
+        );
+        var fields = provider.GetConfig().FilterableFields.ToDictionary(field => $"filter.{field.Name}");
+
+        foreach (var parameter in operation.Parameters?.OfType<OpenApiParameter>() ?? []) {
+
+            if (!fields.TryGetValue(parameter.Name!, out var field)) continue;
+
+            var type = Nullable.GetUnderlyingType(field.Type) ?? field.Type;
+            var operators = field.Operators.Order().Select(PaginateFilterOperators.GetToken);
+            var metadata = new JsonObject {
+                ["type"] = type.IsEnum ? "enum" : type.Name,
+                ["operators"] = JsonSerializer.SerializeToNode(operators),
+            };
+            if (type.IsEnum) {
+                metadata["values"] = JsonSerializer.SerializeToNode(Enum.GetValues(type), EnumNames);
+            }
+
+            parameter.Extensions ??= new Dictionary<string, IOpenApiExtension>();
+            parameter.Extensions["x-paginate"] = new JsonNodeExtension(metadata);
+
+        }
+
+        return Task.CompletedTask;
+
+    }
+
+}
+```
+
+Register it **after** the library's own, because it looks for the parameters that one adds:
+
+```csharp
+builder.Services.AddOpenApi(options => options
+    .AddOperationTransformer<PaginatedQueryOperationTransformer>()
+    .AddOperationTransformer<FilterMetadataTransformer>()
+);
+```
+
+`filter.status` then carries
+
+```json
+"x-paginate": { "type": "enum", "operators": ["$eq", "$in"], "values": ["Draft", "Active", "Discontinued"] }
+```
+
+An `x-` member is an extension, so a client generator ignores it unless you teach it otherwise: read it in a small step of your
+own, or serve the same data from [an endpoint](/recipes/#expose-the-contract-as-metadata).

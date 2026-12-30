@@ -352,7 +352,7 @@ public sealed class PaginatedQueryOperationTransformer : IOpenApiOperationTransf
 
 			Sortable fields:
 
-			{BuildFieldDescription(config.SortableFields)}
+			{BuildFieldDescription(config.SortableFields, field => DescribeNullOrder(field.NullOrder))}
 			""",
 			Required = false,
 			Style = ParameterStyle.Form,
@@ -374,12 +374,22 @@ public sealed class PaginatedQueryOperationTransformer : IOpenApiOperationTransf
 
 	private static OpenApiParameter CreateSearchParameter(IPaginateConfig config) {
 
+		bool byWords = config.SearchMode == PaginateSearchMode.AllWords;
+
+		string words = byWords
+			? $" Every word has to be found in at least one of the searched fields; more than {config.MaxSearchWords} words return 400."
+			: string.Empty;
+
+		string minimum = config.MinSearchLength > 1
+			? byWords
+				? $" The longest word must have at least {config.MinSearchLength} characters; shorter terms return 400."
+				: $" Must be at least {config.MinSearchLength} characters after trimming; shorter terms return 400."
+			: string.Empty;
+
 		return new OpenApiParameter {
 			Name = PaginateQueryParams.Search,
 			In = ParameterLocation.Query,
-			Description = config.MinSearchLength > 1
-				? $"Search term to filter result values. Must be at least {config.MinSearchLength} characters after trimming; shorter terms return 400."
-				: "Search term to filter result values.",
+			Description = $"Search term to filter result values.{words}{minimum}",
 			Required = false,
 			Schema = new OpenApiSchema {
 				Type = JsonSchemaType.String,
@@ -403,7 +413,7 @@ public sealed class PaginatedQueryOperationTransformer : IOpenApiOperationTransf
 
 			Searchable fields:
 
-			{BuildFieldDescription(config.SearchableFields)}
+			{BuildFieldDescription(config.SearchableFields, field => field.Type == typeof(string) ? string.Empty : ", whole value")}
 			""",
 			Required = false,
 			Style = ParameterStyle.Form,
@@ -445,14 +455,15 @@ public sealed class PaginatedQueryOperationTransformer : IOpenApiOperationTransf
 		// with WithMinSearchLength(8) the plain sample would document `$ilike:text`, which the engine answers
 		// with a 400. Repeating the sample keeps it recognisably a sample and keeps the document truthful.
 		string exampleValue = value.Example;
-		if (field.Type == typeof(string) && PaginateFilterParser.IsPatternOperator(exampleOperator)) {
+		int minLength = field.MinValueLength ?? config.MinSearchLength;
+		if (field.MinValueLength is not null || (field.Type == typeof(string) && PaginateFilterParser.IsPatternOperator(exampleOperator))) {
 
 			// The repeat count is computed, not reached by appending in a loop. Ceiling division, one allocation
 			// instead of one per round — and, more to the point, a loop conditioned on a growing length cannot
 			// terminate if the sample is ever the empty string. Every sample in the table is a non-empty literal
 			// today, so the guard is the kind that has to be written before it is needed rather than after.
-			if (exampleValue.Length > 0 && exampleValue.Length < config.MinSearchLength) {
-				int repeats = ((config.MinSearchLength - 1) / exampleValue.Length) + 1;
+			if (exampleValue.Length > 0 && exampleValue.Length < minLength) {
+				int repeats = ((minLength - 1) / exampleValue.Length) + 1;
 				exampleValue = string.Concat(Enumerable.Repeat(exampleValue, repeats));
 			}
 
@@ -478,14 +489,20 @@ public sealed class PaginatedQueryOperationTransformer : IOpenApiOperationTransf
 		// something: at the default MinSearchLength of 1, "between 1 and 256" is a sentence that rules nothing
 		// out, and these descriptions land in a consumer's committed OpenAPI artifact — so every such repository
 		// would take a diff carrying no information. The ceiling always refuses something and is always stated.
-		string patternGuards = field.Type == typeof(string) && field.Operators.Any(PaginateFilterParser.IsPatternOperator)
-			? "\n\n`$ilike`, `$sw` and `$contains` values are measured as sent — not trimmed — and "
-				+ (config.MinSearchLength > 1
-					? $"must be between {config.MinSearchLength} and {config.MaxSearchLength} characters"
+		string? measured = field.MinValueLength is not null
+			? "The value is"
+			: field.Type == typeof(string) && field.Operators.Any(PaginateFilterParser.IsPatternOperator)
+				? "`$ilike`, `$sw` and `$contains` values are"
+				: null;
+
+		string patternGuards = measured is null
+			? string.Empty
+			: $"\n\n{measured} measured as sent — not trimmed — and "
+				+ (minLength > 1
+					? $"must be between {minLength} and {config.MaxSearchLength} characters"
 					: $"must not exceed {config.MaxSearchLength} characters"
 				)
-				+ "; outside that the request returns 400."
-			: string.Empty;
+				+ "; outside that the request returns 400.";
 
 		string containsGuard = field.Type != typeof(string) && field.Operators.Contains(PaginateFilterOperator.Contains)
 			? config.ContainsLimit switch {
@@ -501,11 +518,14 @@ public sealed class PaginatedQueryOperationTransformer : IOpenApiOperationTransf
 			? string.Empty
 			: "\n\nA date without a time, such as `2025-01-01`, stands for that whole day in the time zone this resource uses.";
 
+		// Line endings of the consumer's source file, so a checkout with other ones does not rewrite the document.
+		string description = field.Description is null ? string.Empty : $"\n\n{field.Description.ReplaceLineEndings("\n")}";
+
 		return new OpenApiParameter {
 			Name = $"{PaginateQueryParams.FilterPrefix}{field.Name}",
 			In = ParameterLocation.Query,
 			Description = $"""
-			Filter by `{field.Name}`.{RenderBadge(field.Badge)}
+			Filter by `{field.Name}`.{RenderBadge(field.Badge)}{description}
 
 			Value type: `{value.Name}`{wholeDays}
 
@@ -557,11 +577,14 @@ public sealed class PaginatedQueryOperationTransformer : IOpenApiOperationTransf
 
 	}
 
-	private static string BuildFieldDescription(IEnumerable<PaginateFieldMetadata> fields) {
+	private static string BuildFieldDescription(IEnumerable<PaginateFieldMetadata> fields, Func<PaginateFieldMetadata, string> qualify) {
 		return string.Join('\n', fields
 			.OrderBy(field => field.Name, StringComparer.Ordinal)
-			.Select(field => $"- `{field.Name}` (`{DescribeValueType(field.Type).Name}`{DescribeNullOrder(field.NullOrder)}){RenderBadge(field.Badge)}")
+			.Select(field => $"- `{field.Name}` (`{DescribeValueType(field.Type).Name}`{qualify(field)}){RenderBadge(field.Badge)}{Describe(field)}")
 		);
+
+		// One line, because a line break would end the bullet.
+		static string Describe(PaginateFieldMetadata field) { return field.Description is null ? string.Empty : $": {field.Description.ReplaceLineEndings(" ")}"; }
 	}
 
 	private static string DescribeNullOrder(PaginateNullOrder order) {

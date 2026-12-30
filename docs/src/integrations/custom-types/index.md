@@ -143,7 +143,8 @@ public call is [`OffsetDateTime` on a database](../nodatime/#offsetdatetime-on-a
 ## What it cannot do
 
 `PaginateTypeSupport` teaches the engine about **values**, not about operators or SQL. It cannot add a filter
-operator, change how a pattern match reaches SQL — that is a
-[LIKE strategy](../postgresql/#a-strategy-of-your-own) — or make an untranslatable expression translate. If
+operator: a comparison no operator has is a field of its own, declared with
+[`FilterableWhere`](/reference/configuration/#filterablewhere). It cannot change how a pattern match reaches SQL, which is what
+a [LIKE strategy](../postgresql/#a-strategy-of-your-own) does, nor make an untranslatable expression translate. If
 EF cannot turn your conversion into SQL, registering it here does not change that; it just moves where the
 failure appears.

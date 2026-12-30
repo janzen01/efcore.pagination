@@ -1,3 +1,5 @@
+using Janzen.Pagination.EntityFrameworkCore.Engine;
+
 using System.Globalization;
 
 namespace Janzen.Pagination.Tests;
@@ -8,6 +10,21 @@ namespace Janzen.Pagination.Tests;
 ///     exactly rather than by "contains".
 /// </summary>
 public sealed class OperatorDerivationTests {
+
+	/// <summary>The parser reads every token this publishes, so a client cannot be told one the engine refuses.</summary>
+	[Fact]
+	public void Every_operator_has_the_token_a_request_writes() {
+
+		Assert.Equal("$gte", PaginateFilterOperators.GetToken(PaginateFilterOperator.GreaterThanOrEqual));
+
+		foreach (var filterOperator in Enum.GetValues<PaginateFilterOperator>()) {
+			string token = PaginateFilterOperators.GetToken(filterOperator);
+			Assert.Equal(filterOperator, PaginateFilterParser.Parse("field", filterOperator == PaginateFilterOperator.Null ? token : token + ":1").Operator);
+		}
+
+		Assert.Throws<ArgumentOutOfRangeException>(() => PaginateFilterOperators.GetToken((PaginateFilterOperator)999));
+
+	}
 
 	private static PaginateFilterOperator[] Sorted<TValue>() { return [.. PaginateFilterOperators.For<TValue>().Order()]; }
 
