@@ -1,5 +1,6 @@
 #nullable enable
 Janzen.Pagination.EntityFrameworkCore.Configuration.IPaginateConfig
+Janzen.Pagination.EntityFrameworkCore.Configuration.IPaginateConfig.ContainsLimit.get -> Janzen.Pagination.EntityFrameworkCore.Model.PaginateContainsLimit
 Janzen.Pagination.EntityFrameworkCore.Configuration.IPaginateConfig.DefaultLimit.get -> int
 Janzen.Pagination.EntityFrameworkCore.Configuration.IPaginateConfig.DefaultSortBy.get -> System.Collections.Generic.IReadOnlyList<Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateSort!>!
 Janzen.Pagination.EntityFrameworkCore.Configuration.IPaginateConfig.FilterableFields.get -> System.Collections.Generic.IReadOnlyList<Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateFilterFieldMetadata!>!
@@ -29,6 +30,7 @@ Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateBadge.Name.get -> st
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateBadge.Name.init -> void
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateBadge.PaginateBadge(string! Name, string? CssClass) -> void
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfig<TEntity>
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfig<TEntity>.ContainsLimit.get -> Janzen.Pagination.EntityFrameworkCore.Model.PaginateContainsLimit
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfig<TEntity>.DefaultLimit.get -> int
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfig<TEntity>.DefaultSortBy.get -> System.Collections.Generic.IReadOnlyList<Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateSort!>!
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfig<TEntity>.FilterableFields.get -> System.Collections.Generic.IReadOnlyList<Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateFilterFieldMetadata!>!
@@ -57,6 +59,7 @@ Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntit
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>.ShowBadge(string! name, string? cssClass = null) -> Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>!
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>.Sortable<TValue>(string! name, System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! selector) -> Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>!
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>.When(bool condition) -> Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>!
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>.WithContainsLimit(Janzen.Pagination.EntityFrameworkCore.Model.PaginateContainsLimit limit) -> Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>!
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>.WithGuards(int? maxFilterValues = null, int? maxFilterConditions = null, int? maxSortFields = null, int? maxSearchLength = null) -> Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>!
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>.WithLikeStrategy(Janzen.Pagination.EntityFrameworkCore.Like.IPaginateLikeStrategy! strategy) -> Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>!
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>.WithLimits(int defaultLimit, int maxLimit) -> Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>!
@@ -65,6 +68,8 @@ Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntit
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>.WithTieBreaker<TValue>(System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! selector, Janzen.Pagination.EntityFrameworkCore.Model.PaginateSortDirection direction = Janzen.Pagination.EntityFrameworkCore.Model.PaginateSortDirection.Asc) -> Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigBuilder<TEntity>!
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigDefaults
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigDefaults.<Clone>$() -> Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigDefaults!
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigDefaults.ContainsLimit.get -> Janzen.Pagination.EntityFrameworkCore.Model.PaginateContainsLimit?
+Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigDefaults.ContainsLimit.init -> void
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigDefaults.DefaultLimit.get -> int?
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigDefaults.DefaultLimit.init -> void
 Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigDefaults.Equals(Janzen.Pagination.EntityFrameworkCore.Configuration.PaginateConfigDefaults? other) -> bool
@@ -144,6 +149,10 @@ Janzen.Pagination.EntityFrameworkCore.Model.PaginateComposedQuery<TEntity>.Query
 Janzen.Pagination.EntityFrameworkCore.Model.PaginateComposedQuery<TEntity>.Search.get -> string?
 Janzen.Pagination.EntityFrameworkCore.Model.PaginateComposedQuery<TEntity>.SearchBy.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Janzen.Pagination.EntityFrameworkCore.Model.PaginateComposedQuery<TEntity>.SortBy.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Janzen.Pagination.EntityFrameworkCore.Model.PaginateContainsLimit
+Janzen.Pagination.EntityFrameworkCore.Model.PaginateContainsLimit.None = 2 -> Janzen.Pagination.EntityFrameworkCore.Model.PaginateContainsLimit
+Janzen.Pagination.EntityFrameworkCore.Model.PaginateContainsLimit.PerCriterion = 1 -> Janzen.Pagination.EntityFrameworkCore.Model.PaginateContainsLimit
+Janzen.Pagination.EntityFrameworkCore.Model.PaginateContainsLimit.PerRequest = 0 -> Janzen.Pagination.EntityFrameworkCore.Model.PaginateContainsLimit
 Janzen.Pagination.EntityFrameworkCore.Model.PaginateFilterOperator
 Janzen.Pagination.EntityFrameworkCore.Model.PaginateFilterOperator.Between = 10 -> Janzen.Pagination.EntityFrameworkCore.Model.PaginateFilterOperator
 Janzen.Pagination.EntityFrameworkCore.Model.PaginateFilterOperator.Contains = 5 -> Janzen.Pagination.EntityFrameworkCore.Model.PaginateFilterOperator
