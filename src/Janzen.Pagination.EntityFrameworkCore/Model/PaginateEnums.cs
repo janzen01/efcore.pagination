@@ -12,6 +12,26 @@ public enum PaginateSortDirection {
 }
 
 /// <summary>
+///     Where a sort puts the rows whose value is null. It counts from the start of the sorted list, whichever direction the
+///     request sorts in.
+/// </summary>
+public enum PaginateNullOrder {
+
+	/// <summary>
+	///     Where the database puts them: PostgreSQL last in an ascending sort and first in a descending one, SQL Server,
+	///     SQLite, and a plain <see cref="System.Linq.IQueryable" /> the other way round.
+	/// </summary>
+	ProviderDefault = 0,
+
+	/// <summary>Before every row that has a value.</summary>
+	First = 1,
+
+	/// <summary>After every row that has a value.</summary>
+	Last = 2
+
+}
+
+/// <summary>
 ///     Filter operators. In the query string a filter is <c>filter.&lt;field&gt;={$not:}$op:value</c>, e.g.,
 ///     <c>filter.status=$eq:active</c> or <c>filter.age=$btw:18,65</c>.
 /// </summary>

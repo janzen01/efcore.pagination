@@ -21,6 +21,27 @@ internal sealed record PaginateSortField(string Name, LambdaExpression Selector,
 	// stored as FrozenDictionary values and never compared — harmless. Not worth converting to a class.
 	public PaginateBadge? Badge { get; set; }
 	public bool? Condition { get; set; }
+	public PaginateNullOrder? NullOrder { get; set; }
+
+	/// <summary>
+	///     Whether the database can have a null for this key: the value is nullable, or a member on the way to it is. The
+	///     price of a parent that may be missing is null in SQL, even where it is an <c>int</c> in C#.
+	/// </summary>
+	public bool CanBeNull() { return CanBeNull(Selector.Body); }
+
+	private static bool CanBeNull(Expression expression) {
+
+		if (expression.Type.GetNullableUnderlyingType() is not null) return true;
+
+		return expression switch {
+			MemberExpression member => PaginateExpressionUtils.CanBeNull(member.Type, member.Member) || (member.Expression is not null && CanBeNull(member.Expression)),
+			ParameterExpression => false,
+			// A cast to a derived type is null on the rows of every other one.
+			UnaryExpression { NodeType: ExpressionType.Convert } convert when convert.Type.IsValueType || convert.Type.IsAssignableFrom(convert.Operand.Type) => CanBeNull(convert.Operand),
+			_ => !expression.Type.IsValueType
+		};
+
+	}
 }
 
 internal sealed record PaginateSearchField<TEntity>(string Name, Expression<Func<TEntity, string?>> Selector) : IPaginateFieldTarget {
@@ -327,10 +348,9 @@ internal abstract class PaginateFilterField(
 	///     behind a navigation it is null on a database for a row without a parent.
 	/// </summary>
 	private static BinaryExpression HasValue(Expression valueExpression) {
-		var type = valueExpression.Type;
-		var nullable = type.IsValueType && type.GetNullableUnderlyingType() is null ? typeof(Nullable<>).MakeGenericType(type) : type;
+		var value = PaginateExpressionUtils.LiftToNullable(valueExpression);
 
-		return Expression.NotEqual(nullable == type ? valueExpression : Expression.Convert(valueExpression, nullable), Expression.Constant(null, nullable));
+		return Expression.NotEqual(value, Expression.Constant(null, value.Type));
 	}
 
 	/// <summary>Joined as a balanced tree, because a chain nests one level deeper per condition and a long list then overflows the stack.</summary>

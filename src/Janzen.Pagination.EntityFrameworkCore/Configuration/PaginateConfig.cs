@@ -235,7 +235,16 @@ public sealed record PaginateBadge(string Name, string? CssClass);
 /// <param name="Name">The field name as used in <c>sortBy</c> or <c>searchBy</c>. Matched case-insensitively.</param>
 /// <param name="Type">The sort selector's value type; always <c>typeof(string)</c> for a searchable field.</param>
 /// <param name="Badge">Optional presentation chip for the generated docs, or <see langword="null" />.</param>
-public sealed record PaginateFieldMetadata(string Name, Type Type, PaginateBadge? Badge = null);
+public sealed record PaginateFieldMetadata(string Name, Type Type, PaginateBadge? Badge = null) {
+
+	/// <summary>
+	///     Where a sort by this field puts null values, with the configuration's default already applied.
+	///     <see cref="PaginateNullOrder.ProviderDefault" /> when nothing sets it, when only a default does and the field cannot
+	///     be null, and on a searchable field.
+	/// </summary>
+	public PaginateNullOrder NullOrder { get; init; }
+
+}
 
 /// <summary>
 ///     Read-only view of one declared filterable field, as listed by <see cref="IPaginateConfig.FilterableFields" />:
@@ -356,7 +365,7 @@ public sealed class PaginateConfig<TEntity> : IPaginateConfig {
 
 		SortableFields = [
 			.. sortableFields.Values
-				.Select(field => new PaginateFieldMetadata(field.Name, field.Type, field.Badge))
+				.Select(field => new PaginateFieldMetadata(field.Name, field.Type, field.Badge) { NullOrder = field.NullOrder ?? PaginateNullOrder.ProviderDefault })
 		];
 
 		SearchableFields = [
@@ -514,7 +523,9 @@ public sealed class PaginateConfigBuilder<TEntity> {
 	private LambdaExpression? _tieBreakerSelector;
 	private PaginateSortDirection _tieBreakerDirection = PaginateSortDirection.Asc;
 	private IPaginateLikeStrategy? _likeStrategy;
+	private PaginateNullOrder? _defaultNullOrder;
 	private IPaginateFieldTarget? _lastField;
+	private bool _defaultSortFollowsLastField;
 
 	/// <summary>Sets the default and maximum page size. Required — <c>Build()</c> throws if limits are not configured.</summary>
 	public PaginateConfigBuilder<TEntity> WithLimits(int defaultLimit, int maxLimit) {
@@ -634,8 +645,52 @@ public sealed class PaginateConfigBuilder<TEntity> {
 		var field = new PaginateSortField(name, selector, typeof(TValue));
 		_sortableFields[name] = field;
 		_lastField = field;
+		_defaultSortFollowsLastField = false;
 		return this;
 
+	}
+
+	/// <summary>
+	///     Puts the rows without a value first when the request sorts by the sortable field declared immediately before this
+	///     call, ascending or descending. See <see cref="NullsLast" />.
+	/// </summary>
+	public PaginateConfigBuilder<TEntity> NullsFirst() { return SetNullOrder(PaginateNullOrder.First, nameof(NullsFirst)); }
+
+	/// <summary>
+	///     Puts the rows without a value last when the request sorts by the sortable field declared immediately before this
+	///     call, ascending or descending. A <see cref="DefaultSortBy" /> of the field follows it too.
+	/// </summary>
+	/// <remarks>
+	///     Where the database already sorts that way, the query stays as it is. Elsewhere it orders by whether the value is
+	///     null and then by the value, and an index over the column alone does not serve that; the performance page of the
+	///     documentation has the one that does.
+	/// </remarks>
+	public PaginateConfigBuilder<TEntity> NullsLast() { return SetNullOrder(PaginateNullOrder.Last, nameof(NullsLast)); }
+
+	private PaginateConfigBuilder<TEntity> SetNullOrder(PaginateNullOrder order, string method) {
+
+		// DefaultSortBy names a field of its own, so after it the call would read as that field's and land on another.
+		if (_lastField is not PaginateSortField field || _defaultSortFollowsLastField) {
+			throw new InvalidOperationException($"{method} must be called immediately after the Sortable field it is for.");
+		}
+
+		field.NullOrder = order;
+		return this;
+
+	}
+
+	/// <summary>
+	///     Sets where a sort puts null values on every sortable field that has no <see cref="NullsFirst" /> or
+	///     <see cref="NullsLast" /> of its own and can be null: its type is nullable, or it is read through a member that is.
+	///     The tie-breaker is left alone.
+	/// </summary>
+	/// <remarks>
+	///     It costs what <see cref="NullsLast" /> does, on each of those fields. A computed value, such as an aggregate, counts
+	///     by its type; call <see cref="NullsLast" /> on it when the type says it cannot be null and the database disagrees.
+	/// </remarks>
+	public PaginateConfigBuilder<TEntity> WithDefaultNullOrder(PaginateNullOrder order) {
+		_defaultNullOrder = order;
+		return this;
 	}
 
 	/// <summary>Adds a default sort applied when the request supplies no <c>sortBy</c>. The field must also be <c>Sortable</c>.</summary>
@@ -643,6 +698,7 @@ public sealed class PaginateConfigBuilder<TEntity> {
 		ArgumentException.ThrowIfNullOrWhiteSpace(field);
 
 		_defaultSortBy.Add(new PaginateSort(field, direction));
+		_defaultSortFollowsLastField = true;
 		return this;
 	}
 
@@ -932,6 +988,10 @@ public sealed class PaginateConfigBuilder<TEntity> {
 			foreach (var filterOperator in field.Operators.Where(filterOperator => !field.Supports(filterOperator))) {
 				throw new InvalidOperationException($"Filter '{field.Name}' allows operator '{PaginateFilterParser.GetOperatorToken(filterOperator)}', which the engine cannot build for type '{field.Type.Name}'. Drop the operator, or declare the field without an explicit list to take the operators its type supports.");
 			}
+		}
+
+		if (Resolve(_defaultNullOrder, d => d.NullOrder) is { } nullOrder and not PaginateNullOrder.ProviderDefault) {
+			foreach (var field in _sortableFields.Values.Where(field => field.CanBeNull())) field.NullOrder ??= nullOrder;
 		}
 
 		var defaultSortBy = _defaultSortBy.Count == 0 ? [] : _defaultSortBy.ToArray();

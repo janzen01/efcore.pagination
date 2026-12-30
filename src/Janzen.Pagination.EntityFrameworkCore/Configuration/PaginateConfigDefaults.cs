@@ -3,7 +3,7 @@ using Janzen.Pagination.EntityFrameworkCore.Model;
 namespace Janzen.Pagination.EntityFrameworkCore.Configuration;
 
 /// <summary>
-///     The limits and guards a configuration falls back to for anything it does not set itself. Every member is
+///     The limits, guards, and null order a configuration falls back to for anything it does not set itself. Every member is
 ///     optional; an unset one keeps the engine's own default.
 /// </summary>
 /// <remarks>
@@ -66,5 +66,12 @@ public sealed record PaginateConfigDefaults {
 
 	/// <summary>Maximum rows a request may skip. The engine's own default is no ceiling at all.</summary>
 	public int? MaxOffset { get; init; }
+
+	/// <summary>
+	///     Where a sort puts null values, on every sortable field that can hold one. The engine's own default is
+	///     <see cref="PaginateNullOrder.ProviderDefault" />. See
+	///     <see cref="PaginateConfigBuilder{TEntity}.WithDefaultNullOrder" /> for what it costs.
+	/// </summary>
+	public PaginateNullOrder? NullOrder { get; init; }
 
 }

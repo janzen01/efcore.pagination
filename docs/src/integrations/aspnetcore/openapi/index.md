@@ -143,6 +143,8 @@ filterable decimal and `status` as an enum:
 "default": ["name:ASC"]
 ```
 
+A field whose [null order](/reference/configuration/#null-order) the config sets says so: `` `lastVisit` (`date-time`, nulls last) ``.
+
 **`filter.status`** spells out the grammar and the operators *that field* allows:
 
 > Filter by `status`.

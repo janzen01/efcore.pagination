@@ -144,6 +144,21 @@ right and still leaves a sort node in the plan, because two rows tied on both st
 Sorts your callers actually send are worth indexing; the full cross-product of `Sortable` fields is not. Look
 at what the clients ask for before adding five indexes.
 
+**A null order needs an index of its own.** Where the database would put nulls on the other side,
+[`NullsLast()` and `NullsFirst()`](/reference/configuration/#null-order) add a sort key in front of the column, and the index
+has to start with it:
+
+```sql
+-- PostgreSQL: ORDER BY p."LastVisitAt" IS NULL, p."LastVisitAt" DESC, p."Id"
+CREATE INDEX ix_customers_last_visit ON customers ((last_visit_at IS NULL), last_visit_at DESC, id);
+```
+
+Over 1,000,000 rows on PostgreSQL 18.6, a fifth of them null, the first page of that sort took 43 ms with an index on
+`(last_visit_at, id)` and 0.03 ms with this one. PostgreSQL's own `NULLS LAST` in an index does not help, because the query
+does not say it that way. Ascending with nulls last is what PostgreSQL does by itself, so a plain index serves it. SQLite
+takes the same kind of index for the opposite cases. SQL Server indexes no expression, only a computed column; that is not
+measured here.
+
 **One sort no index on this table can serve.** A `Sortable` whose selector crosses a navigation —
 `Sortable("category", p => p.Category!.Name)` — emits a `LEFT JOIN` and then orders by a column of the *joined*
 table with the tie-breaker of the paged one:

@@ -30,7 +30,8 @@ Assert.Equivalent(["Widget", "Wid-gadget"], page.Items.Select(p => p.Name));
 
 This is a test of your **configuration** — that the right fields are exposed with the right operators, and
 that the wrong request is refused. It is not a test of the generated SQL: LINQ-to-Objects and a real provider
-do not agree on collation or null ordering, and pretending otherwise produces a test that passes locally and
+do not agree on collation, nor on where nulls sort unless the config
+[says so](/reference/configuration/#null-order), and pretending otherwise produces a test that passes locally and
 lies about production.
 
 So **assert the set, not the order**, unless the test data pins the sort keys unambiguously. In memory the

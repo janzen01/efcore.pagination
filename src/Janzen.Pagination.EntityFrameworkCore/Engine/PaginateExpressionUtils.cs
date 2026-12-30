@@ -129,6 +129,40 @@ internal static class PaginateExpressionUtils {
 
 	}
 
+	/// <summary>Whether <paramref name="member" /> is declared as able to hold null. A reference type from code without nullable annotations counts as able.</summary>
+	public static bool CanBeNull(Type type, MemberInfo member) {
+
+		if (type.GetNullableUnderlyingType() is not null) return true;
+		if (type.IsValueType) return false;
+
+		var context = new NullabilityInfoContext();
+
+		return member switch {
+			PropertyInfo property => context.Create(property).ReadState != NullabilityState.NotNull,
+			FieldInfo field => context.Create(field).ReadState != NullabilityState.NotNull,
+			_ => true
+		};
+
+	}
+
+	/// <summary>The value as a type that can be compared with null, for a value type that is null only in SQL.</summary>
+	[RequiresDynamicCode(PaginateQueryableExtensions.AotIncompatibleMessage)]
+	public static Expression LiftToNullable(Expression value) {
+		return value.Type.IsValueType && value.Type.GetNullableUnderlyingType() is null ? Expression.Convert(value, typeof(Nullable<>).MakeGenericType(value.Type)) : value;
+	}
+
+	/// <summary>
+	///     The ordering key that separates the rows without a value: ascending puts them last, descending first. Always this
+	///     one shape, because an index has to be declared over the same expression to serve it.
+	/// </summary>
+	[RequiresUnreferencedCode(PaginateQueryableExtensions.AotIncompatibleMessage)]
+	[RequiresDynamicCode(PaginateQueryableExtensions.AotIncompatibleMessage)]
+	public static LambdaExpression BuildNullKey(LambdaExpression selector) {
+		var value = LiftToNullable(selector.Body);
+
+		return Expression.Lambda(Expression.Equal(value, Expression.Constant(null, value.Type)), selector.Parameters);
+	}
+
 	/// <summary>
 	///     Applies one ordering key. A <c>string</c> key on the in-memory leg is ordered with
 	///     <see cref="StringComparer.InvariantCulture" />, because <c>Comparer&lt;string&gt;.Default</c> reads

@@ -140,6 +140,7 @@ public sealed class GuardedConfigProvider : IPaginateConfigProvider<Product> {
 			.WithGuards(maxFilterValues: 25, maxFilterConditions: 8, maxSortFields: 3, maxSearchLength: 120)
 			.Sortable("rank", p => p.Rank)
 			.DefaultSortBy("rank", PaginateSortDirection.Desc)
+			.Sortable("retiredOn", p => p.RetiredOn).NullsLast()
 			.Searchable("name", p => p.Name)
 			.Filterable("status", p => p.Status, PaginateFilterOperator.Eq)
 			.Filterable("tags", p => p.Tags, PaginateFilterOperator.Contains)
@@ -544,6 +545,11 @@ public sealed class OpenApiTests(OpenApiDocumentFixture fixture) : IClassFixture
 
 	[Fact]
 	public void The_sort_description_lists_the_sortable_fields() { Assert.Contains("rank", Description("sortBy")); }
+
+	[Fact]
+	public void The_sort_description_says_where_nulls_go_when_the_configuration_decides_it() {
+		Assert.EndsWith("- `rank` (`integer`)\n- `retiredOn` (`date`, nulls last)", Description("/guarded", "sortBy"), StringComparison.Ordinal);
+	}
 
 	[Fact]
 	public void The_search_description_lists_the_searchable_fields() { Assert.Contains("name", Description("searchBy")); }
