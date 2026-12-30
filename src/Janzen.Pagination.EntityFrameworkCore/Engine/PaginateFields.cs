@@ -3,6 +3,7 @@ using Janzen.Pagination.EntityFrameworkCore.Model;
 
 using Microsoft.EntityFrameworkCore;
 
+using System.Collections.Frozen;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq.Expressions;
@@ -10,10 +11,11 @@ using System.Reflection;
 
 namespace Janzen.Pagination.EntityFrameworkCore.Engine;
 
-/// <summary>Internal marker for field types carrying optional per-field metadata: a <see cref="PaginateBadge" /> and a <c>When</c> condition (<c>null</c> = unconditional; the field is enabled unless the condition is <c>false</c>).</summary>
+/// <summary>Internal marker for field types carrying optional per-field metadata: a <see cref="PaginateBadge" />, a description, and a <c>When</c> condition (<c>null</c> = unconditional; the field is enabled unless the condition is <c>false</c>).</summary>
 internal interface IPaginateFieldTarget {
 	PaginateBadge? Badge { get; set; }
 	bool? Condition { get; set; }
+	string? Description { get; set; }
 }
 
 internal sealed record PaginateSortField(string Name, LambdaExpression Selector, Type Type) : IPaginateFieldTarget {
@@ -21,6 +23,7 @@ internal sealed record PaginateSortField(string Name, LambdaExpression Selector,
 	// stored as FrozenDictionary values and never compared — harmless. Not worth converting to a class.
 	public PaginateBadge? Badge { get; set; }
 	public bool? Condition { get; set; }
+	public string? Description { get; set; }
 	public PaginateNullOrder? NullOrder { get; set; }
 
 	/// <summary>
@@ -44,11 +47,6 @@ internal sealed record PaginateSortField(string Name, LambdaExpression Selector,
 	}
 }
 
-internal sealed record PaginateSearchField<TEntity>(string Name, Expression<Func<TEntity, string?>> Selector) : IPaginateFieldTarget {
-	public PaginateBadge? Badge { get; set; }
-	public bool? Condition { get; set; }
-}
-
 [RequiresUnreferencedCode(PaginateQueryableExtensions.AotIncompatibleMessage)]
 [RequiresDynamicCode(PaginateQueryableExtensions.AotIncompatibleMessage)]
 internal abstract class PaginateFilterField(
@@ -57,8 +55,12 @@ internal abstract class PaginateFilterField(
 	IReadOnlySet<PaginateFilterOperator> operators
 ) : IPaginateFieldTarget {
 
+	/// <summary>The operators of a field that knows only whether a value is the one asked for.</summary>
+	public readonly static IReadOnlySet<PaginateFilterOperator> EqualityOnly = FrozenSet.Create(PaginateFilterOperator.Eq);
+
 	public PaginateBadge? Badge { get; set; }
 	public bool? Condition { get; set; }
+	public string? Description { get; set; }
 
 	private readonly static MethodInfo EnumerableContainsMethod =
 		PaginateExpressionUtils.GetMethodByParameterCount(typeof(Enumerable).GetMethods(), nameof(Enumerable.Contains), 2);
@@ -95,6 +97,12 @@ internal abstract class PaginateFilterField(
 	private string _dayStartSuffix = string.Empty;
 
 	public abstract Expression BuildExpression(ParameterExpression entity, PaginateFilterCriterion criterion, PaginateExpressionContext context, int maxFilterValues);
+
+	/// <summary>
+	///     The shortest value the field takes with every operator, given the configured minimum of a search term, or
+	///     <see langword="null" /> where only the pattern operators measure one.
+	/// </summary>
+	public virtual int? GetMinValueLength(int minSearchLength) { return null; }
 
 	/// <summary>
 	///     Whether the engine can build <paramref name="filterOperator" /> for this field, asked once at
@@ -159,7 +167,7 @@ internal abstract class PaginateFilterField(
 	///     text the field's own parser reads, so a type an add-on registered works like a built-in one. The parser is asked
 	///     here which text it takes, so a field that holds no time is a configuration error rather than a 400 on every date.
 	/// </summary>
-	internal void UseWholeDays(TimeZoneInfo zone) {
+	internal virtual void UseWholeDays(TimeZoneInfo zone) {
 
 		_dayStartSuffix = (Type == typeof(string) || !CanCompare(Type) ? null : new[] { "Z", string.Empty }.FirstOrDefault(IsRead))
 			?? throw new InvalidOperationException($"WholeDays needs a field that holds a date with a time and can be compared; '{Name}' is of type '{Type.Name}'. A type an add-on or a parser of your own supports (UseNodaTime, RegisterValueParser) has to be registered before the configuration is built.");
@@ -185,9 +193,7 @@ internal abstract class PaginateFilterField(
 
 	protected Expression BuildOperatorExpression(Expression valueExpression, PaginateFilterCriterion criterion, PaginateExpressionContext context, int maxFilterValues) {
 
-		if (!Operators.Contains(criterion.Operator)) {
-			throw new PaginateQueryException($"Filter '{Name}' does not support operator '{PaginateFilterParser.GetOperatorToken(criterion.Operator)}'.") { Code = PaginateQueryError.FilterOperatorNotAllowed };
-		}
+		RequireGranted(criterion.Operator);
 
 		var expression = criterion.Operator switch {
 			PaginateFilterOperator.Eq => BuildEqualityExpression(valueExpression, criterion.Value, context),
@@ -204,6 +210,12 @@ internal abstract class PaginateFilterField(
 
 		return criterion.Not ? Expression.Not(expression) : expression;
 
+	}
+
+	protected void RequireGranted(PaginateFilterOperator filterOperator) {
+		if (!Operators.Contains(filterOperator)) {
+			throw new PaginateQueryException($"Filter '{Name}' does not support operator '{PaginateFilterParser.GetOperatorToken(filterOperator)}'.") { Code = PaginateQueryError.FilterOperatorNotAllowed };
+		}
 	}
 
 	/// <summary>
@@ -486,23 +498,22 @@ internal abstract class PaginateFilterField(
 
 		if (Type != typeof(string)) throw new PaginateQueryException($"Filter '{Name}' supports string pattern operators only for string fields.") { Code = PaginateQueryError.FilterOperatorTypeMismatch };
 
-		if (value.Length > context.MaxSearchLength) {
-			throw new PaginateQueryException($"Filter '{Name}' pattern must not exceed {context.MaxSearchLength} characters.") { Code = PaginateQueryError.FilterPatternTooLong };
-		}
-
-		if (value.Length < context.MinSearchLength) {
-			throw new PaginateQueryException($"Filter '{Name}' pattern must be at least {context.MinSearchLength} characters.") { Code = PaginateQueryError.FilterPatternTooShort };
-		}
+		RequireLength(value, context.MinSearchLength, context.MaxSearchLength);
 
 		return PaginateExpressionUtils.BuildStringMatch(valueExpression, value, startsWith, PaginateExpressionUtils.BuildLikePattern(value, startsWith, context), context);
 
+	}
+
+	protected void RequireLength(string value, int minimum, int maximum) {
+		if (value.Length > maximum) throw new PaginateQueryException($"Filter '{Name}' pattern must not exceed {maximum} characters.") { Code = PaginateQueryError.FilterPatternTooLong };
+		if (value.Length < minimum) throw new PaginateQueryException($"Filter '{Name}' pattern must be at least {minimum} characters.") { Code = PaginateQueryError.FilterPatternTooShort };
 	}
 
 	/// <summary>
 	///     Converts a raw string value to a constant of the target type, optionally wrapped in
 	///     <see cref="EF.Parameter{T}" /> for plan reuse.
 	/// </summary>
-	private Expression ConvertValue(string value, Type targetType, PaginateExpressionContext context) { return ToConstant(ConvertRawValue(value, targetType, context), targetType, context); }
+	protected Expression ConvertValue(string value, Type targetType, PaginateExpressionContext context) { return ToConstant(ConvertRawValue(value, targetType, context), targetType, context); }
 
 	/// <summary>
 	///     Parses one criterion value, refusing a blank one first. A blank used to convert to <c>null</c> wherever
@@ -620,6 +631,42 @@ internal sealed class PaginateCollectionFilterField<TEntity, TElement>(
 		return context.InMemory
 			? Expression.AndAlso(Expression.NotEqual(collectionExpression, Expression.Constant(null, collectionExpression.Type)), any)
 			: any;
+
+	}
+
+}
+
+/// <summary>A filter the configuration writes as a condition of its own over the row and the parsed value.</summary>
+[RequiresUnreferencedCode(PaginateQueryableExtensions.AotIncompatibleMessage)]
+[RequiresDynamicCode(PaginateQueryableExtensions.AotIncompatibleMessage)]
+internal sealed class PaginatePredicateFilterField<TEntity, TValue>(
+	string name,
+	Expression<Func<TEntity, TValue, bool>> predicate
+) : PaginateFilterField(name, typeof(TValue), EqualityOnly) {
+
+	private readonly PaginatePredicate _predicate = new(name, predicate);
+
+	public override int? GetMinValueLength(int minSearchLength) {
+		if (Type != typeof(string)) return null;
+
+		return _predicate.UsesMatches ? minSearchLength : 1;
+	}
+
+	internal override void UseWholeDays(TimeZoneInfo zone) {
+		throw new InvalidOperationException($"WholeDays has nothing to change in '{Name}': FilterableWhere hands the parsed value to its own condition. Declare the field with Filterable instead.");
+	}
+
+	public override Expression BuildExpression(ParameterExpression entity, PaginateFilterCriterion criterion, PaginateExpressionContext context, int maxFilterValues) {
+
+		RequireGranted(criterion.Operator);
+
+		// The condition decides what becomes of a text, a pattern among other things, so it is measured like one.
+		if (GetMinValueLength(context.MinSearchLength) is { } minimum) RequireLength(criterion.Value, minimum, context.MaxSearchLength);
+
+		var pattern = PaginateExpressionUtils.BuildLikePattern(criterion.Value, false, context);
+		var condition = _predicate.Bind(entity, ConvertValue(criterion.Value, typeof(TValue), context), criterion.Value, pattern, context);
+
+		return criterion.Not ? Expression.Not(condition) : condition;
 
 	}
 

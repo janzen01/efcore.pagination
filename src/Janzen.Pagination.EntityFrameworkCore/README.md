@@ -83,10 +83,14 @@ var next = response.Meta.HasNextPage
 | `.WithDefaultNullOrder(order)` | — | The same for every sortable field that can be null. Unset, the database decides, and PostgreSQL does the opposite of SQL Server and SQLite. |
 | `.WithTieBreaker(expr)` | — | **Required** — unique key appended as the final ordering key on every query, so offset paging is deterministic. |
 | `.Searchable(name, expr)` | `search`, `searchBy=name` | Selector must return `string?`. |
+| `.SearchableValue(name, expr)` | `search`, `searchBy=name` | A number, date, enum, or id found by its whole value; an index on the column serves it. |
+| `.SearchableWhere(name, condition)` | `search`, `searchBy=name` | A condition of your own over the row and the term, e.g., a text in a child row. |
+| `.WithSearchMode(mode, maxWords?)` | — | `AllWords` splits the term, and each word has to be found in some searched field. Unset, the term is one piece of text. |
 | `.Filterable(name, expr, ops…)` | `filter.name=$op:value` | At least one operator; the list is that field's allowlist. |
 | `.Filterable(name, expr)` | `filter.name=$op:value` | Every operator the engine can build for `TValue` — see *Operator defaults* below. |
 | `.FilterableMany(name, coll, expr, ops…)` | `filter.name=$op:value` | Matches any element of a child collection (`Any(...)`). |
 | `.FilterableMany(name, coll, expr)` | `filter.name=$op:value` | The same derivation, from the value selector's type. |
+| `.FilterableWhere<TValue>(name, condition)` | `filter.name=$eq:value` | A condition of your own over the row and the value, e.g., one filter over two columns. |
 | `.WholeDays(zone?)` | `filter.name=$btw:2026-08-01,2026-08-31` | On the preceding filterable field, a date without a time stands for its whole day in `zone` (UTC when omitted). |
 | `.WithGuards(…)` | — | Ceilings on filter values / conditions / sort fields / search length — the last bounds `$ilike` / `$sw` / `$contains` patterns too. |
 | `.WithContainsLimit(mode)` | — | How `$contains` on a collection counts against the filter-value ceiling: over the whole request (default), per criterion, or not at all. |
@@ -94,6 +98,7 @@ var next = response.Meta.HasNextPage
 | `.WithMaxOffset(n)` | — | Rejects a request that would skip more than `n` rows, before the count runs. |
 | `.AllowUnlimited(maxRows)` | `limit=-1` | Opts into one-page-everything, with a mandatory row ceiling. |
 | `.ShowBadge(name, cssClass?)` | — | Labels the preceding field in the OpenAPI output. |
+| `.Describe(text)` | — | Says what the preceding field means, in its metadata and in the OpenAPI output. |
 | `.When(bool)` | — | Gates the preceding field at query time; must be paired with `.ShowBadge`. |
 
 ```csharp
@@ -106,13 +111,19 @@ var next = response.Meta.HasNextPage
     PaginateFilterOperator.In
 )
 
+// One filter over two columns: ?filter.person=$eq:nov
+// Matches compares the way `search` does; x.LastName.Contains(value) would ignore UsePostgreSql() and the length guards.
+.FilterableWhere<string>("person", (x, value) =>
+    PaginateFunctions.Matches(x.FirstName, value) || PaginateFunctions.Matches(x.LastName, value)
+)
+
 // Tighter guards than the defaults (100 / 20 / 5 / 256)
 .WithGuards(maxFilterValues: 25, maxSortFields: 3)   // an omitted guard is left unset, not reset
 ```
 
 ## Shared limits and guards
 
-Every limit and guard, and the null order, can come from a shared object instead of being retyped per resource —
+Every limit and guard, the search mode, and the null order can come from a shared object instead of being retyped per resource —
 explicitly per config, or once at startup:
 
 ```csharp

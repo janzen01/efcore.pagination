@@ -28,7 +28,11 @@ The config is a published list of query shapes. Read it as an index checklist:
 - every **`Sortable`** field is an `ORDER BY` a client can ask for;
 - every **`Filterable`** field is a `WHERE` clause, and every operator you granted is a different predicate
   against it;
-- every **`Searchable`** field is a `LIKE '%term%'` — which no ordinary B-tree index can serve.
+- every **`Searchable`** field is a `LIKE '%term%'` — which no ordinary B-tree index can serve — and one per word where the
+  search is [read word by word](/reference/configuration/#withsearchmode). A
+  [`SearchableValue`](/reference/configuration/#searchablevalue) field is an equality, which an ordinary index does serve;
+- every condition of [`SearchableWhere`](/reference/configuration/#searchablewhere) and
+  [`FilterableWhere`](/reference/configuration/#filterablewhere) is exactly the predicate you wrote.
 
 The ones that hurt are the ones you granted without meaning to. `$ilike` on an unindexed text column is a
 sequential scan any caller can trigger, on demand, as often as they like. Granting `Eq` and `In` and stopping

@@ -185,6 +185,38 @@ public sealed class ConfigurationTests {
 	}
 
 	[Fact]
+	public void A_description_belongs_to_the_declaration_before_it() {
+
+		IPaginateConfig config = Build(b => b
+			.WithLimits(10, 10)
+			.WithTieBreaker(p => p.Id)
+			.Sortable("rank", p => p.Rank).Describe("Position in the catalog.")
+			.DefaultSortBy("rank")
+			.Searchable("name", p => p.Name).Describe("Name in English.")
+			.Filterable("rank", p => p.Rank).ShowBadge("Beta").Describe("Same as the sort.")
+			.FilterableWhere<int>("minimum", (p, rank) => p.Rank >= rank)
+		);
+
+		Assert.Equal("Position in the catalog.", config.SortableFields.Single().Description);
+		Assert.Equal("Name in English.", config.SearchableFields.Single().Description);
+		Assert.Equal("Same as the sort.", config.FilterableFields.Single(field => field.Name == "rank").Description);
+		Assert.Null(config.FilterableFields.Single(field => field.Name == "minimum").Description);
+
+	}
+
+	[Fact]
+	public void A_description_with_no_field_before_it_is_rejected() {
+
+		const string message = "Describe must be called immediately after the Sortable, Searchable, or Filterable field it is for.";
+
+		Assert.Equal(message, Assert.Throws<InvalidOperationException>(() => Build(b => b.Describe("Orphan"))).Message);
+		// DefaultSortBy names a field too, so the call reads as that one's and would land on another.
+		Assert.Equal(message, Assert.Throws<InvalidOperationException>(() => Build(b => b.Sortable("rank", p => p.Rank).Sortable("name", p => p.Name).DefaultSortBy("rank").Describe("Which one?"))).Message);
+		Assert.Throws<ArgumentException>(() => Build(b => b.Sortable("rank", p => p.Rank).Describe(" ")));
+
+	}
+
+	[Fact]
 	public void A_badge_class_is_kept_verbatim() {
 
 		// Which classes an API reference UI keeps is that UI's rule (Scalar keeps only language-*), not this

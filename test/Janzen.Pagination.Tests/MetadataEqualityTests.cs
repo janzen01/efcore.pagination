@@ -70,6 +70,8 @@ public sealed class MetadataEqualityTests {
 		Assert.NotEqual(status, status with { Type = typeof(string) });
 		Assert.NotEqual(status, status with { Badge = new PaginateBadge("Admin", null) });
 		Assert.NotEqual(status, status with { WholeDayZone = TimeZoneInfo.Utc });
+		Assert.NotEqual(status, status with { Description = "The state it is in." });
+		Assert.NotEqual(status, status with { MinValueLength = 3 });
 
 	}
 

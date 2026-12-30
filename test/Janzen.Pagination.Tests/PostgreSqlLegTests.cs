@@ -356,6 +356,65 @@ public sealed class PostgreSqlLegTests(PostgreSqlFixture fixture) : IClassFixtur
 
 	}
 
+	/// <summary>The term, field, and rows of the memory and SQLite legs, read with <c>ILIKE</c>, because the rows differ in case.</summary>
+	[Theory(Skip = Gate, SkipUnless = nameof(IsAvailable))]
+	[MemberData(nameof(SearchModeTests.WordCases), MemberType = typeof(SearchModeTests))]
+	public async Task Every_word_has_to_be_found_in_some_field(string term, int[] expected) {
+
+		UsePostgreSql();
+
+		await using var context = fixture.CreateContext();
+		var page = await context.Products.AsNoTracking().Where(p => p.Id <= 8).PageAsync<ProductDto>(Query.Search(term), SearchModeTests.Words());
+
+		Assert.Equal(expected, page.Items.Select(item => item.Id));
+
+	}
+
+	[Theory(Skip = Gate, SkipUnless = nameof(IsAvailable))]
+	[MemberData(nameof(SearchModeTests.ValueCases), MemberType = typeof(SearchModeTests))]
+	public async Task A_value_field_is_found_by_its_whole_value(string field, string term, int[] expected) {
+
+		await using var context = fixture.CreateContext();
+		var page = await context.Products.AsNoTracking().Where(p => p.Id <= 8).PageAsync<ProductDto>(Query.Search(term, field), SearchModeTests.Values);
+
+		Assert.Equal(expected, page.Items.Select(item => item.Id));
+
+	}
+
+	[Theory(Skip = Gate, SkipUnless = nameof(IsAvailable))]
+	[MemberData(nameof(ConditionFilterTests.Cases), MemberType = typeof(ConditionFilterTests))]
+	public async Task A_condition_filters_like_any_other_field(string field, string[] criteria, int[] expected) {
+
+		UsePostgreSql();
+
+		await using var context = fixture.CreateContext();
+		var page = await context.Products.AsNoTracking().Where(p => p.Id <= 8).PageAsync<ProductDto>(Query.Filter(field, criteria), ConditionFilterTests.Config());
+
+		Assert.Equal(expected, page.Items.Select(item => item.Id));
+
+	}
+
+	/// <summary>The full-text field of docs/src/integrations/postgresql/, which has to take whatever a caller types.</summary>
+	[Theory(Skip = Gate, SkipUnless = nameof(IsAvailable))]
+	[InlineData("pie apple", new[] { 8 })]
+	[InlineData("appl", new int[0])]
+	[InlineData("apple -pie", new[] { 7 })]
+	[InlineData("\"apple & | ! (", new[] { 7, 8 })]
+	public async Task A_condition_reaches_the_full_text_search_of_the_database(string term, int[] expected) {
+
+		var config = PaginateConfig<Product>.Create(b => b
+			.WithLimits(50, 50)
+			.WithTieBreaker(p => p.Id)
+			.SearchableWhere("text", (p, value) => EF.Functions.ToTsVector("simple", p.Name).Matches(EF.Functions.WebSearchToTsQuery("simple", value)))
+		);
+
+		await using var context = fixture.CreateContext();
+		var page = await context.Products.AsNoTracking().PageAsync<ProductDto>(Query.Search(term), config);
+
+		Assert.Equal(expected, page.Items.Select(item => item.Id));
+
+	}
+
 	private static async Task<List<string>> Explain(DbCommand command, CancellationToken cancellationToken) {
 
 #pragma warning disable CA2100 // the text is EF Core's own, with its parameters still attached

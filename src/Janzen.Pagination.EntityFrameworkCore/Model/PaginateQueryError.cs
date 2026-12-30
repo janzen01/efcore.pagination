@@ -89,7 +89,7 @@ public enum PaginateQueryError {
 	/// <summary>Two spellings of one filter field resolve to the same field, so one criterion would be lost.</summary>
 	DuplicateFilterField,
 
-	/// <summary>The search term is shorter than <c>WithMinSearchLength</c> allows, measured after trimming.</summary>
+	/// <summary>The search term is shorter than <c>WithMinSearchLength</c> allows, measured after trimming; under <see cref="PaginateSearchMode.AllWords" /> its longest word is.</summary>
 	SearchTermTooShort,
 
 	/// <summary>The search term is longer than <c>MaxSearchLength</c> allows.</summary>
@@ -108,6 +108,9 @@ public enum PaginateQueryError {
 	DuplicateSortField,
 
 	/// <summary>The request carries more <c>sortBy</c> fields than <c>MaxSortFields</c> allows.</summary>
-	TooManySortFields
+	TooManySortFields,
+
+	/// <summary>The search term has more words than <c>MaxSearchWords</c> allows. Counted under <see cref="PaginateSearchMode.AllWords" /> only.</summary>
+	TooManySearchWords
 
 }

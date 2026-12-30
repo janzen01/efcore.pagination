@@ -48,14 +48,16 @@ Repeating `filter.<field>` means `AND` in both: `?filter.rank=$gte:20&filter.ran
 | 11 to 14 | a prefix on the criterion | the same on one field. A leading `$or:` on **several** columns meant `OR` across them there, and is a `400` here |
 
 There is no `OR` across different fields, which the expression form allows. Declare the combination as a field of its
-own: `.Filterable("hot", p => p.Status == ProductStatus.Active || p.Rank > 90, PaginateFilterOperator.Eq)`.
+own, with [`FilterableWhere`](/reference/configuration/#filterablewhere) where the request supplies the value, or with
+`.Filterable("hot", p => p.Status == ProductStatus.Active || p.Rank > 90, PaginateFilterOperator.Eq)` where it only turns the
+condition on.
 
 ### Two filters on one relation
 
 `?filter.toys.name=$eq:Ball&filter.toys.size=$gt:3` finds a parent with **one toy that is both** there. Here each filter
 asks on its own, so a parent with a small ball and a large bear matches too, and nothing reports the difference. Declare
 a condition that has to hold for one element as a field of its own:
-`.Filterable("largeBall", p => p.Toys.Any(t => t.Name == "Ball" && t.Size > 3), PaginateFilterOperator.Eq)`.
+`.FilterableWhere<int>("ballLargerThan", (p, size) => p.Toys.Any(t => t.Name == "Ball" && t.Size > size))`.
 
 ### `$contains`
 
@@ -75,7 +77,8 @@ The config is a fluent builder rather than an object literal, and the mapping is
 | nestjs-paginate | Here |
 |-----------------|------|
 | `sortableColumns: ['name']` | `.Sortable("name", p => p.Name)` |
-| `searchableColumns: ['name']` | `.Searchable("name", p => p.Name)` |
+| `searchableColumns: ['name']` | `.Searchable("name", p => p.Name)`; a column that is not a text is cast there on PostgreSQL, which here is `.Searchable("id", p => p.Id.ToString())` |
+| `multiWordSearch: true` | `.WithSearchMode(PaginateSearchMode.AllWords)` — at most 8 words unless you raise it; [`WithSearchMode`](/reference/configuration/#withsearchmode) says how to set it for the whole application |
 | `filterableColumns: { age: [FilterOperator.EQ] }` | `.Filterable("age", p => p.Age, PaginateFilterOperator.Eq)` |
 | `filterableColumns: { age: true }` *(all operators)* | `.Filterable("age", p => p.Age)` — every operator the type supports, see [operator defaults](/reference/configuration/#operator-defaults-by-type) |
 | `defaultSortBy: [['id', 'DESC']]` | `.DefaultSortBy("id", PaginateSortDirection.Desc)` |

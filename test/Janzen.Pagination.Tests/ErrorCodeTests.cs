@@ -255,6 +255,15 @@ public sealed class ErrorCodeTests {
 
 		Assert.Equal(PaginateQueryError.SearchNotConfigured, (await Rejects(new PaginateQuery { Search = "widget" }, searchless)).Code);
 
+		var words = PaginateConfig<Product>.Create(b => b
+			.WithLimits(10, 50)
+			.WithTieBreaker(p => p.Id)
+			.WithSearchMode(PaginateSearchMode.AllWords, maxWords: 1)
+			.Searchable("name", p => p.Name)
+		);
+
+		Assert.Equal(PaginateQueryError.TooManySearchWords, (await Rejects(new PaginateQuery { Search = "two words" }, words)).Code);
+
 	}
 
 	/// <summary>

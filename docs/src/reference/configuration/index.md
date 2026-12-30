@@ -185,6 +185,8 @@ shorthand, so guarding only `search` would leave the same scan reachable through
 trimmed, so a pattern is measured **as sent**, and the rejection reads
 `400 Filter 'x' pattern must be at least N characters.`
 
+Where the search is [read word by word](#withsearchmode), the longest word is measured, and a shorter one next to it runs.
+
 **Rejects at configuration time:** a value below 1 → `ArgumentOutOfRangeException`; a value above
 `MaxSearchLength` → `InvalidOperationException` at `Build()`, naming both numbers.
 
@@ -238,8 +240,8 @@ shared default for it, unlike every other guard on this page.
 
 ## Shared defaults <Badge type="tip" text="10.1.0" />
 
-Every limit and guard above, and the [null order](#null-order) below, can come from a shared object instead of being
-retyped per configuration. Two ways in, and they compose:
+Every limit and guard above, and the [null order](#null-order) and the [search mode](#withsearchmode) below, can come from
+a shared object instead of being retyped per configuration. Two ways in, and they compose:
 
 ```csharp
 var defaults = new PaginateConfigDefaults { DefaultLimit = 25, MaxLimit = 100, MaxSearchLength = 128 };
@@ -401,10 +403,94 @@ The selector must return `string?`. Every searchable field participates in `?sea
 `OR`-ed together and the whole group is `AND`-ed with the filters — and each can be addressed individually
 via `?searchBy=`.
 
+A part of a number is found through its text, `.Searchable("rank", p => p.Rank.ToString())`. No index on the column serves
+that; for a whole number use the method below.
+
 **Rejects at configuration time:** a null or whitespace `name`; a null `selector`.
 
 **Rejects at request time:** `?search=` against a config with no searchable field at all →
 `400 Search is not configured for this resource.`
+
+### `SearchableValue` <Badge type="tip" text="11.0.2" />
+
+```csharp
+.Searchable("customer", o => o.CustomerName)
+.SearchableValue("number", o => o.Number)             // ?search=1042 finds order 1042
+```
+
+Finds a row by the **whole value** of a field that is not a text: an order number, a date, an enum, an id. The term is read
+like a [filter value](../query-string/#value-formats) of the same type and compared like `$eq`, so an index on the column
+serves it:
+
+```sql
+WHERE "o"."CustomerName" LIKE @p ESCAPE '\' OR "o"."Number" = @p1
+```
+
+- **A term that is no value of the type** leaves this field out, so `?search=novak` looks at the name alone. When that leaves
+  no field at all, the page is empty; it is not an error.
+- **The length guards still apply to the term.** Under `WithMinSearchLength(3)` nobody can search for order 7.
+
+**Rejects at configuration time:** a null or whitespace `name`; a null `selector`; a type nothing can read a value into, such as
+a collection or an entity → `InvalidOperationException`, `SearchableValue needs a type a value can be read into; …`
+
+### `SearchableWhere` <Badge type="tip" text="11.0.2" />
+
+```csharp
+.SearchableWhere("tag", (p, term) => p.Tags.Any(t => PaginateFunctions.Matches(t.Name, term)))
+```
+
+Finds a row by a **condition of your own** over the row and the term. It reaches what a single text of the row cannot: a
+text in a child row, as above, or a function of the database, such as
+[the full-text search of PostgreSQL](/integrations/postgresql/#full-text-search).
+
+- It joins the other searched fields with `OR`, and `searchBy`, [`When`](#when), and [`Describe`](#describe) treat it like
+  any of them.
+- The term comes trimmed and within the length guards, and it is sent as a parameter.
+- The database has to be able to translate the condition. On a plain `IQueryable` it runs as you wrote it, so
+  `p.Category!.Name == term` throws there for a row without a category. `Matches` does not.
+
+**Rejects at configuration time:** a null or whitespace `name`; a null `condition`; a wrong call of `Matches`, see below.
+
+### `PaginateFunctions.Matches` <Badge type="tip" text="11.0.2" />
+
+`Matches(text, value)` is the comparison `search` itself makes: `text` contains `value`, by the
+[strategy](#withlikestrategy) of this configuration, with `%` and `_` taken literally, and a null never matches. It exists only
+inside a condition given to [`SearchableWhere`](#searchablewhere) or [`FilterableWhere`](#filterablewhere), where the engine
+replaces the call before the query runs.
+
+Do not write `p.Name.Contains(value)` instead. It ignores `.UsePostgreSql()`, so it tells upper case from lower case on
+PostgreSQL, and [`WithMinSearchLength`](#withminsearchlength) does not apply to it.
+
+The second argument has to be the condition's own value, unchanged. Anything else, such as `term.Trim()`, is an
+`InvalidOperationException` while the configuration is built.
+
+### `WithSearchMode` <Badge type="tip" text="11.0.2" />
+
+```csharp
+.WithSearchMode(PaginateSearchMode.AllWords)
+.WithSearchMode(PaginateSearchMode.AllWords, maxWords: 4)
+```
+
+Says how the term is read.
+
+| Value | What `?search=novak brno` finds |
+|-------|------|
+| `Phrase` (default) | rows where one field contains `novak brno`, the space included |
+| `AllWords` | rows where **each word** is in at least one searched field, for example the name in one and the city in another |
+
+- **Words** are split at white space of any kind. There is no way to hold two of them together.
+- **At most `maxWords`**, 8 unless you say otherwise, counted as sent:
+  `400 Search term must not have more than N words.` A word sent twice reaches the database once.
+- **[`WithMinSearchLength`](#withminsearchlength) asks the longest word**, so `?search=jan n` still runs under a minimum of 3:
+  `400 Search term must have a word of at least N characters.`
+- [`SearchableValue`](#searchablevalue) and [`SearchableWhere`](#searchablewhere) get one word at a time.
+- Filters do not change: `$ilike:novak brno` is one text either way.
+- **For the whole application**, set `SearchMode` and `MaxSearchWords` in the [shared defaults](#shared-defaults).
+
+[Searching by words](../query-string/#searching-by-words) has the SQL. The mode belongs to the resource: a request cannot ask
+for the other one.
+
+**Rejects at configuration time:** `maxWords` below 1 → `ArgumentOutOfRangeException`.
 
 ### `IgnoreSearchByInQueryParam`
 
@@ -540,6 +626,39 @@ For a field that already **is** a collection on the entity — an array column �
 **Rejects at configuration time:** a null or whitespace `name`; a null on either selector; an empty
 `operators` list, same message as `Filterable`.
 
+### `FilterableWhere` <Badge type="tip" text="11.0.2" />
+
+```csharp
+// ?filter.person=$eq:nov        → either name contains "nov"
+.FilterableWhere<string>("person", (c, value) =>
+    PaginateFunctions.Matches(c.FirstName, value) || PaginateFunctions.Matches(c.LastName, value)
+)
+
+// ?filter.starsByAnn=$eq:5      → one review that is both by ann and five stars
+.FilterableWhere<int>("starsByAnn", (p, stars) =>
+    p.Reviews.Any(r => r.Reviewer == "ann" && r.Rating == stars)
+)
+```
+
+A filter with a **condition of your own** over the row and the value of the request. It answers what the operators cannot: one
+filter over several columns, or two things that have to hold for the same child row, which
+[two `FilterableMany` filters](../query-string/#fields-that-are-not-columns) do not ask.
+
+- **`$eq` is the only operator**, whatever the condition does with the value; `$ilike:nov` on such a field is a `400`. `$not`,
+  `$and`, and `$or` work around it as on any other field. [`Describe`](#describe) is the place to tell a client what the field
+  means.
+- **`TValue` has to be written out**, because the compiler cannot infer it. It decides how the value is parsed, as in
+  `Filterable`, and the value is sent as a parameter.
+- **A text is measured.** It must not be empty nor longer than `MaxSearchLength`, and where it goes to
+  [`Matches`](#paginatefunctions-matches), it has to reach [`WithMinSearchLength`](#withminsearchlength) as well. The messages
+  are those of a pattern: `400 Filter 'x' pattern must be at least N characters.`
+- The database has to be able to translate the condition, and on a plain `IQueryable` it runs as you wrote it; see
+  [`SearchableWhere`](#searchablewhere).
+
+**Rejects at configuration time:** a null or whitespace `name`; a null `condition`; a wrong call of
+[`Matches`](#paginatefunctions-matches); [`WholeDays`](#wholedays) after it, because the condition decides what the value
+means.
+
 ### `WholeDays` <Badge type="tip" text="11.0.2" />
 
 ```csharp
@@ -634,6 +753,25 @@ color it.
 - a null or whitespace `name`
 - no preceding field → `InvalidOperationException`,
   `ShowBadge must be called immediately after a Sortable, Searchable, or Filterable field.`
+
+### `Describe` <Badge type="tip" text="11.0.2" />
+
+```csharp
+.Filterable("createdAt", p => p.CreatedAt).Describe("Publication time in UTC.")
+```
+
+Says what **the field declared immediately before it** means. The text is in the field's
+[metadata](#reading-the-configuration-back) and in the generated OpenAPI document, see
+[OpenAPI → Descriptions](/integrations/aspnetcore/openapi/#descriptions). It has no effect on what the engine accepts.
+
+It belongs to one declaration: a field that is both sortable and filterable is described at each of them.
+
+**Rejects at configuration time:**
+
+- a null or whitespace `description`
+- no field right before it → `InvalidOperationException`,
+  `Describe must be called immediately after the Sortable, Searchable, or Filterable field it is for.` `ShowBadge` and `When`
+  may stand between the two. `DefaultSortBy` may not, because the call would read as its own.
 
 ### `When`
 
@@ -747,10 +885,11 @@ IPaginateConfig meta = provider.GetConfig();
 meta.DefaultLimit;        // int
 meta.MaxLimit;            // int
 meta.DefaultSortBy;       // IReadOnlyList<PaginateSort>                 — Field + Direction
-meta.SortableFields;      // IReadOnlyList<PaginateFieldMetadata>        — Name, Type, Badge?, NullOrder
+meta.SortableFields;      // IReadOnlyList<PaginateFieldMetadata>        — Name, Type, Badge?, Description?, NullOrder
 meta.SearchableFields;    // IReadOnlyList<PaginateFieldMetadata>
 meta.FilterableFields;    // IReadOnlyList<PaginateFilterFieldMetadata>  — + allowed Operators
 meta.MaxFilterValues; meta.ContainsLimit; meta.MaxFilterConditions; meta.MaxSortFields; meta.MaxSearchLength;
+meta.SearchMode; meta.MaxSearchWords;
 meta.IgnoreSearchByInQueryParam;
 ```
 
@@ -762,8 +901,8 @@ Four small records carry that metadata, and you will hold them if you build anyt
 | Type | Members | What it is |
 |------|---------|------------|
 | `PaginateSort` | `Field`, `Direction` | One entry of `DefaultSortBy`. `Direction` is a `PaginateSortDirection` (`Asc` / `Desc`). |
-| `PaginateFieldMetadata` | `Name`, `Type`, `Badge?`, `NullOrder` | A sortable or searchable field. `Type` is the selector's CLR type, which is what decides the documented type name and the example value. `NullOrder` is where a sort puts nulls, the configuration's [default](#null-order) included. |
-| `PaginateFilterFieldMetadata` | `Name`, `Type`, `Badge?`, plus `Operators` and `WholeDayZone?` | A filterable field. `Operators` is that field's allowlist, as a **set** — it carries no order, so sort it yourself if you are rendering it. `WholeDayZone` is the zone given to [`WholeDays`](#wholedays), and `null` where a date means no whole day. |
+| `PaginateFieldMetadata` | `Name`, `Type`, `Badge?`, `Description?`, `NullOrder` | A sortable or searchable field. `Type` is the selector's CLR type, which is what decides the documented type name and the example value; on a searchable field it is `string` unless [`SearchableValue`](#searchablevalue) declared it. `Description` is the text given to [`Describe`](#describe). `NullOrder` is where a sort puts nulls, the configuration's [default](#null-order) included. |
+| `PaginateFilterFieldMetadata` | `Name`, `Type`, `Badge?`, `Description?`, plus `Operators` and `WholeDayZone?` | A filterable field. `Operators` is that field's allowlist, as a **set** — it carries no order, so sort it yourself if you are rendering it. `PaginateFilterOperators.GetToken` turns one into what a request writes, `$gte` for `GreaterThanOrEqual`. `WholeDayZone` is the zone given to [`WholeDays`](#wholedays), and `null` where a date means no whole day. |
 | `PaginateBadge` | `Name`, `CssClass?` | What [`ShowBadge`](#showbadge) attached. `CssClass` is `null` for a badge declared without one. |
 
 `Type` is the raw CLR type, not a display name — a nullable field reports `Nullable<int>`, and it is up to

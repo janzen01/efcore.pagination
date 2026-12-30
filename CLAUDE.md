@@ -374,9 +374,10 @@ independent of each other — consumers pick the extensions they need:
 ## Public API surface
 - **`PaginateConfig<T>`** — fluent, per-entity contract (`PaginateConfig<T>.Create(b => …)`): `.WithLimits(default, max)`,
   `.WithGuards(…)`, `.WithContainsLimit(…)`, `.WithMinSearchLength(n)`, `.WithMaxOffset(n)`, `.AllowUnlimited(maxRows)`, `.Sortable(name, expr)`, `.DefaultSortBy(…)`, `.WithDefaultNullOrder(order)`, `.WithTieBreaker(expr)` (unique key appended as the
-  final order → deterministic paging), `.Searchable(name, expr)`, `.IgnoreSearchByInQueryParam()`,
-  `.Filterable(name, expr, ops…)`, `.FilterableMany(name, coll, expr, ops…)` (matches any element → `Any(...)`), plus
-  `.ShowBadge(name, cssClass?)` / `.When(bool)` on the field declared immediately before, `.WholeDays(zone?)` on the
+  final order → deterministic paging), `.Searchable(name, expr)`, `.SearchableValue(name, expr)`,
+  `.SearchableWhere(name, condition)`, `.WithSearchMode(mode, maxWords?)`, `.IgnoreSearchByInQueryParam()`,
+  `.Filterable(name, expr, ops…)`, `.FilterableMany(name, coll, expr, ops…)` (matches any element → `Any(...)`),
+  `.FilterableWhere<TValue>(name, condition)`, plus `.ShowBadge(name, cssClass?)` / `.Describe(text)` / `.When(bool)` on the field declared immediately before, `.WholeDays(zone?)` on the
   filterable one, and `.NullsFirst()` / `.NullsLast()` on the sortable one. Often exposed via an `IPaginateConfigProvider<T>`. A method for one field carries no `With`: every
   `With…` is for the whole configuration.
   **`WholeDays`** makes a bare date a half-open range on the **bare column**, never a function over it, so an index can serve it.
@@ -388,6 +389,17 @@ independent of each other — consumers pick the extensions they need:
   it. Its shape is fixed, because the index the performance page describes has to match it. A default reaches only a field
   that `PaginateSortField.CanBeNull` says yes to; an explicit call is always taken at its word, because an `int` behind a missing
   parent is null in SQL. `NullsLast()` right after `DefaultSortBy` throws: it would land on the field declared last.
+  **`SearchableValue` and `SearchableWhere` are names of their own, not overloads of `Searchable`.** A generic
+  `Searchable<TValue>` would take over, on rebuild and without a word, every selector whose type only converts to `string`,
+  and turn its substring search into an equality.
+  **`PaginateFunctions.Matches` is how a condition compares a text the way `search` does.** The engine replaces the call
+  with the configuration's `LIKE` strategy, and it takes only the condition's own value: the guards measured that value, and
+  a changed one would go past them. Both conditions run as written on a plain `IQueryable`; only `Matches` is null-safe there.
+  **`AllWords` counts the words as sent, and asks the longest one for `WithMinSearchLength`**, because asking each would
+  refuse `jan n`. A repeated word costs a word of the limit and no SQL. A term no searched field can hold (`SearchableValue`
+  with a value of another type) matches nothing: leaving the condition out would match every row.
+  `PaginateFilterFieldMetadata.MinValueLength` is internal and read by `Janzen.Pagination.AspNetCore`, so it is frozen like
+  the rest of what the add-ons call.
   **`PaginateConfigDefaults`** is the shared-limits object: passed to `Create(defaults, b => …)`, or assigned once
   to the static `PaginateConfigDefaults.Shared`. Resolution is `WithX` > the passed object > `Shared` > the engine
   constant, read at `Build()` time — so a shared value is a default, never a ceiling a config cannot raise, and a

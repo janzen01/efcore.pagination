@@ -179,6 +179,31 @@ sequential scan.
 Two things to know about the function. `public` is the schema the extension is installed in, so change both if yours is
 elsewhere. And `IMMUTABLE` is a promise: after a change to the `unaccent` rules, run `REINDEX`.
 
+## Full-text search <Badge type="tip" text="11.0.2" />
+
+[`SearchableWhere`](/reference/configuration/#searchablewhere) takes any condition the provider translates, so `search` can use
+the full-text search of PostgreSQL, here over a `tsvector` column:
+
+```csharp
+.SearchableWhere("text", (a, term) =>
+    a.SearchVector.Matches(EF.Functions.WebSearchToTsQuery("simple", term))
+)
+```
+```sql
+WHERE a."SearchVector" @@ websearch_to_tsquery('simple', @p)
+```
+
+A GIN index on the column serves it. What to expect:
+
+- It finds **whole words**, reduced to a stem where the text search configuration has rules for the language. `appl` does not
+  find `apple`.
+- `websearch_to_tsquery` takes whatever a caller types. `to_tsquery` ends in an error, and so in a `500`, when the text is not
+  in its own syntax.
+- Leave the [search mode](/reference/configuration/#withsearchmode) at its default. It already asks for every word, and under
+  `AllWords` it would get them one at a time, which breaks a phrase in quotes.
+- Other searchable fields are joined with `OR`, so one of them without an index of its own brings the sequential scan back.
+- The order stays what `sortBy` says. There is no sort by relevance.
+
 ## A strategy of your own
 
 You rarely need one: the strategies above cover PostgreSQL. Write your own for a provider with a pattern-match function

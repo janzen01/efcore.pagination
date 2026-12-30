@@ -159,8 +159,18 @@ public static class PaginateQueryableExtensions {
 			throw new PaginateQueryException($"Search term must not exceed {config.MaxSearchLength} characters.") { Code = PaginateQueryError.SearchTermTooLong };
 		}
 
-		if (search.Length < config.MinSearchLength) {
-			throw new PaginateQueryException($"Search term must be at least {config.MinSearchLength} characters.") { Code = PaginateQueryError.SearchTermTooShort };
+		bool byWords = config.SearchMode == PaginateSearchMode.AllWords;
+		string[] words = byWords ? search.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) : [search];
+
+		// Counted as sent, a repeated word included.
+		if (byWords && words.Length > config.MaxSearchWords) {
+			throw new PaginateQueryException($"Search term must not have more than {config.MaxSearchWords} words.") { Code = PaginateQueryError.TooManySearchWords };
+		}
+
+		// The longest word, because an index that serves it serves the short ones next to it too. Asking the same of every
+		// word would refuse a name with an initial.
+		if (words.Max(word => word.Length) < config.MinSearchLength) {
+			throw new PaginateQueryException($"Search term must {(byWords ? "have a word of" : "be")} at least {config.MinSearchLength} characters.") { Code = PaginateQueryError.SearchTermTooShort };
 		}
 
 		var fields = ResolveSearchFields(request, config);
@@ -172,21 +182,23 @@ public static class PaginateQueryableExtensions {
 
 		var entity = Expression.Parameter(typeof(TEntity), "item");
 
-		var pattern = PaginateExpressionUtils.BuildLikePattern(search, false, context);
-
 		// Folded the way ApplyFilters folds rather than through a query comprehension: the two stages do the same
-		// thing and now say so, and the aggregate no longer needs a null-forgiving operator resting on a guard ten
-		// lines above it.
+		// thing and now say so.
 		Expression? aggregate = null;
 
-		foreach (var field in fields) {
+		// Compared by code point: LIKE is case-sensitive on some databases, where dropping ANN after ann would widen the result.
+		foreach (string word in words.Distinct(StringComparer.Ordinal)) {
 
-			var spliced = ParameterReplaceVisitor.Replace(field.Selector.Body, field.Selector.Parameters[0], entity);
-			var valueExpression = context.InMemory ? PaginateNullSafeRewriter.Rewrite(spliced, entity) : spliced;
+			var pattern = PaginateExpressionUtils.BuildLikePattern(word, false, context);
 
-			var fieldExpression = PaginateExpressionUtils.BuildStringMatch(valueExpression, search, false, pattern, context);
+			// A field that cannot hold the word, a number asked for a name, answers null. When none can, no row matches.
+			var found = fields
+				.Select(field => field.BuildExpression(entity, word, pattern, context))
+				.OfType<Expression>()
+				.DefaultIfEmpty(Expression.Constant(false))
+				.Aggregate(Expression.OrElse);
 
-			aggregate = aggregate is null ? fieldExpression : Expression.OrElse(aggregate, fieldExpression);
+			aggregate = aggregate is null ? found : Expression.AndAlso(aggregate, found);
 
 		}
 

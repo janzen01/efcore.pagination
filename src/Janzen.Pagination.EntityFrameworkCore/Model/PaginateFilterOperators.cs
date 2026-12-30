@@ -72,6 +72,13 @@ public static class PaginateFilterOperators {
 	[RequiresDynamicCode(PaginateQueryableExtensions.AotIncompatibleMessage)]
 	public static PaginateFilterOperator[] For(Type type) { return Derive(type, nameof(type)); }
 
+	/// <summary>
+	///     What a request writes for <paramref name="filterOperator" />, e.g., <c>$gte</c> for
+	///     <see cref="PaginateFilterOperator.GreaterThanOrEqual" />. For publishing the operators of a field to a client from
+	///     <see cref="Configuration.PaginateFilterFieldMetadata.Operators" />.
+	/// </summary>
+	public static string GetToken(PaginateFilterOperator filterOperator) { return PaginateFilterParser.GetOperatorToken(filterOperator); }
+
 	// Shared so each entry point names its own input. The generic one is what the operator-less Filterable
 	// shorthand calls, and reporting its failure as "(Parameter 'type')" sent a consumer looking for an argument
 	// that call site does not have — the input there is the type argument the selector's return type inferred.

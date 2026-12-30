@@ -19,6 +19,7 @@ using NodaTime;
 
 using System.Linq.Expressions;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace Janzen.Pagination.Tests.AspNetCore;
@@ -146,6 +147,78 @@ public sealed class GuardedConfigProvider : IPaginateConfigProvider<Product> {
 			.Filterable("tags", p => p.Tags, PaginateFilterOperator.Contains)
 			.Filterable("createdAt", p => p.CreatedAt).WholeDays(TimeZoneInfo.FindSystemTimeZoneById("Europe/Prague"))
 		);
+
+	}
+
+}
+
+/// <summary>A resource searched word by word, with a value field, a condition of its own, and a description on every kind of field.</summary>
+public sealed class DescribedConfigProvider : IPaginateConfigProvider<Product> {
+
+	public PaginateConfig<Product> GetConfig() {
+
+		return PaginateConfig<Product>.Create(b => b
+			.WithLimits(defaultLimit: 15, maxLimit: 60)
+			.WithTieBreaker(p => p.Id)
+			.WithSearchMode(PaginateSearchMode.AllWords, maxWords: 4)
+			.WithMinSearchLength(6)
+			.Sortable("rank", p => p.Rank).Describe("Position in the catalog.")
+			.Searchable("name", p => p.Name).ShowBadge("Beta").Describe("Name in English,\r\nas printed.")
+			.SearchableValue("rank", p => p.Rank)
+			.Filterable("createdAt", p => p.CreatedAt).Describe("Publication time\r\nin UTC.")
+			.FilterableWhere<string>("text", (p, value) => PaginateFunctions.Matches(p.Name, value) || PaginateFunctions.Matches(p.Description, value))
+			.FilterableWhere<string>("tagged", (p, tag) => p.Tags.Contains(tag))
+			.FilterableWhere<int>("stars", (p, stars) => p.Reviews.Any(r => r.Rating == stars))
+			.FilterableWhere<ProductStatus?>("optionalStatus", (p, status) => p.Status == status)
+		);
+
+	}
+
+}
+
+/// <summary>The transformer of docs/src/integrations/aspnetcore/openapi/, so the page cannot publish one that does not work.</summary>
+public sealed class FilterMetadataTransformer : IOpenApiOperationTransformer {
+
+	private readonly static JsonSerializerOptions EnumNames = new() {
+		Converters = { new JsonStringEnumConverter() },
+	};
+
+	public Task TransformAsync(
+		OpenApiOperation operation,
+		OpenApiOperationTransformerContext context,
+		CancellationToken cancellationToken
+	) {
+
+		var attribute = context.Description.ActionDescriptor.EndpointMetadata
+			.OfType<PaginatedQueryAttribute>()
+			.FirstOrDefault();
+		if (attribute is null) return Task.CompletedTask;
+
+		var provider = (IPaginateConfigProvider)ActivatorUtilities.GetServiceOrCreateInstance(
+			context.ApplicationServices,
+			attribute.ConfigProviderType
+		);
+
+		foreach (var field in provider.GetConfig().FilterableFields) {
+
+			var parameter = operation.Parameters?.OfType<OpenApiParameter>()
+				.FirstOrDefault(candidate => candidate.Name == $"filter.{field.Name}");
+			if (parameter is null) continue;
+
+			var type = Nullable.GetUnderlyingType(field.Type) ?? field.Type;
+			var operators = field.Operators.Order().Select(PaginateFilterOperators.GetToken);
+			var metadata = new JsonObject {
+				["type"] = type.IsEnum ? "enum" : type.Name,
+				["operators"] = JsonSerializer.SerializeToNode(operators),
+			};
+			if (type.IsEnum) metadata["values"] = JsonSerializer.SerializeToNode(Enum.GetValues(type), EnumNames);
+
+			parameter.Extensions ??= new Dictionary<string, IOpenApiExtension>();
+			parameter.Extensions["x-paginate"] = new JsonNodeExtension(metadata);
+
+		}
+
+		return Task.CompletedTask;
 
 	}
 
@@ -400,6 +473,7 @@ public sealed class OpenApiDocumentFixture : IAsyncLifetime {
 		app.MapGet("/counted-a", () => Results.Ok()).WithPagination<CountingConfigProvider>();
 		app.MapGet("/counted-b", () => Results.Ok()).WithPagination<CountingConfigProvider>();
 		app.MapGet("/wire-named-enum", () => Results.Ok()).WithPagination<WireNamedEnumConfigProvider>();
+		app.MapGet("/described", () => Results.Ok()).WithPagination<DescribedConfigProvider>();
 		app.MapGet("/plain", () => Results.Ok());
 
 		await app.StartAsync();
@@ -603,6 +677,79 @@ public sealed class OpenApiTests(OpenApiDocumentFixture fixture) : IClassFixture
 		Assert.Contains("A date without a time, such as `2025-01-01`, stands for that whole day", description, StringComparison.Ordinal);
 		Assert.DoesNotContain("Prague", description, StringComparison.Ordinal);
 		Assert.DoesNotContain("whole day", Description("/guarded", "filter.status"), StringComparison.Ordinal);
+
+	}
+
+	[Fact]
+	public void A_description_stands_beside_the_name_of_its_field() {
+
+		Assert.EndsWith("- `rank` (`integer`): Position in the catalog.", Description("/described", "sortBy"), StringComparison.Ordinal);
+		Assert.EndsWith("- `name` (`string`) <code>Beta</code>: Name in English, as printed.\n- `rank` (`integer`, whole value)", Description("/described", "searchBy"), StringComparison.Ordinal);
+		Assert.StartsWith("Filter by `createdAt`.\n\nPublication time\nin UTC.\n\nValue type: `date-time`\n\n", Description("/described", "filter.createdAt"), StringComparison.Ordinal);
+		Assert.StartsWith("Filter by `stars`.\n\nValue type: `integer`\n\n", Description("/described", "filter.stars"), StringComparison.Ordinal);
+
+	}
+
+	[Fact]
+	public void The_search_description_says_how_the_term_is_read() {
+		Assert.Equal(
+			"Search term to filter result values. Every word has to be found in at least one of the searched fields; more than 4 words return 400. The longest word must have at least 6 characters; shorter terms return 400.",
+			Description("/described", "search")
+		);
+		Assert.Equal("Search term to filter result values. Must be at least 3 characters after trimming; shorter terms return 400.", Description("/guarded", "search"));
+		Assert.Equal("Search term to filter result values.", Description("search"));
+	}
+
+	/// <summary>Its values are measured although <c>$eq</c> is no pattern operator, so the sample has to clear the same guard.</summary>
+	[Fact]
+	public void A_condition_over_a_text_is_documented_within_the_guards_it_is_bound_by() {
+
+		Assert.Contains("The value is measured as sent — not trimmed — and must be between 6 and 256 characters;", Description("/described", "filter.text"), StringComparison.Ordinal);
+		Assert.Contains("The value is measured as sent — not trimmed — and must not exceed 256 characters;", Description("/described", "filter.tagged"), StringComparison.Ordinal);
+		Assert.DoesNotContain("measured", Description("/described", "filter.stars"), StringComparison.Ordinal);
+
+		Assert.Equal("$eq:texttext", Example("filter.text"));
+		Assert.Equal("$eq:text", Example("filter.tagged"));
+
+		string Example(string name) {
+			return Parameters("/described").EnumerateArray()
+				.Single(parameter => parameter.GetProperty("name").GetString() == name)
+				.GetProperty("schema").GetProperty("items").GetProperty("examples")[0].GetString()!;
+		}
+
+	}
+
+	[Fact]
+	public async Task The_published_recipe_adds_the_operators_as_data() {
+
+		// A host of its own: the recipe activates a provider per operation, and the fixture counts activations.
+		var builder = WebApplication.CreateBuilder();
+		builder.WebHost.UseUrls("http://127.0.0.1:0");
+		builder.Logging.ClearProviders();
+		builder.Services.AddPagination(pagination => pagination.AddAspNetCore());
+		builder.Services.AddOpenApi(options => options
+			.AddOperationTransformer<PaginatedQueryOperationTransformer>()
+			.AddOperationTransformer<FilterMetadataTransformer>()
+		);
+
+		await using var app = builder.Build();
+		app.MapOpenApi();
+		app.MapGet("/products", () => Results.Ok()).WithPagination<DocumentedConfigProvider>();
+		app.MapGet("/described", () => Results.Ok()).WithPagination<DescribedConfigProvider>();
+		app.MapGet("/wire-named-enum", () => Results.Ok()).WithPagination<WireNamedEnumConfigProvider>();
+		await app.StartAsync(TestContext.Current.CancellationToken);
+
+		using var client = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
+		var paths = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json", TestContext.Current.CancellationToken))!["paths"]!;
+
+		string Metadata(string path, string name) {
+			return paths[path]!["get"]!["parameters"]!.AsArray().Single(parameter => (string?)parameter!["name"] == name)!["x-paginate"]!.ToJsonString();
+		}
+
+		Assert.Equal("""{"type":"enum","operators":["$eq","$in"],"values":["Draft","Active","Discontinued"]}""", Metadata("/products", "filter.status"));
+		Assert.Equal("""{"type":"Boolean","operators":["$eq"]}""", Metadata("/products", "filter.isFeatured"));
+		Assert.Equal("""{"type":"enum","operators":["$eq"],"values":["Draft","Active","Discontinued"]}""", Metadata("/described", "filter.optionalStatus"));
+		Assert.Contains("in_work", Metadata("/wire-named-enum", "filter.phase"), StringComparison.Ordinal);
 
 	}
 
