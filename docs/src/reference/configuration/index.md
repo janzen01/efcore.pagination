@@ -101,9 +101,9 @@ defaults below:
 ```
 
 ::: warning `$contains` on a collection is one condition per value
-Every value listed for `$contains` on a collection field is an `AND`-ed condition of its own. SQLite accepts 1 000
-levels in one statement and counts one for each of them, added up over the criteria that are `AND`-ed; criteria joined
-with `$or:` do not add up. Past that the request is a `500`:
+Every different value listed for `$contains` on a collection field is an `AND`-ed condition of its own. SQLite accepts
+1 000 levels in one statement and counts one for each of them, added up over the criteria that are `AND`-ed; criteria
+joined with `$or:` do not add up. Past that the request is a `500`:
 `SQLite Error 1: 'Expression tree is too large (maximum depth 1000)'`. The default limit of 100 values
 [in the whole request](#withcontainslimit) stays far below it. Where SQLite serves such a field, keep a raised
 `maxFilterValues` below 1 000 too, with some room for the other conditions of the statement.
@@ -397,6 +397,9 @@ is a `400`, because `ILike` was granted to `categoryName` and not to `price`.
 
 Grant operators deliberately rather than passing the full set. Each one is a query shape the database has to
 serve, and `$ilike` on an unindexed text column is a sequential scan any caller can trigger at will.
+
+A field declared here can be read through its filter even when the response leaves it out; see
+[What is addressable, and how](/guide/configuration/#what-is-addressable-and-how).
 
 `TValue` decides how raw strings are parsed and which operators the engine can build at all: the string
 pattern operators need a `string` field, `$contains` needs a string or a collection, and the comparisons need

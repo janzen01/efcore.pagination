@@ -133,6 +133,63 @@ public sealed class QueryCompositionTests(SqliteFixture fixture) : IClassFixture
 
 	}
 
+	[Theory]
+	[InlineData("id", new[] { "$eq:1", "$or:$gte:5" }, new[] { 1 })]
+	[InlineData("id", new[] { "$eq:1", "$or:$not:$eq:1" }, new[] { 1, 2, 3, 4 })]
+	[InlineData("rank", new[] { "$null", "$or:$not:$null" }, new[] { 1, 2, 3, 4 })]
+	[InlineData("name", new[] { "$ilike:apple", "$or:$ilike:a" }, new[] { 2 })]
+	[InlineData("categoryName", new[] { "$ilike:food", "$or:$ilike:electronics" }, new[] { 1, 2 })]
+	public async Task No_filter_reaches_a_row_the_source_query_leaves_out(string field, string[] criteria, int[] expected) {
+
+		var request = Query.Filter(field, criteria);
+
+		// The restriction a host puts on its own query, a tenant for example: products 5 to 8 are somebody else's.
+		await using var context = fixture.CreateContext();
+		var database = await SqliteFixture.Products(context).Where(p => p.Id <= 4).PageAsync<ProductDto>(request);
+		var memory = await TestData.Products().Where(p => p.Id <= 4).AsQueryable().PageAsync<ProductDto>(request);
+
+		Assertions.HasIds(database, expected);
+		Assert.Equal(expected.Length, database.Meta.TotalItems);
+		Assert.Equal(database.Items, memory.Items);
+		Assert.Equal(database.Meta.TotalItems, memory.Meta.TotalItems);
+
+	}
+
+	[Fact]
+	public async Task A_search_reaches_no_row_the_source_query_leaves_out() {
+
+		await using var context = fixture.CreateContext();
+
+		// Both apples are among the rows left out, and the same term finds them without the restriction.
+		var restricted = await SqliteFixture.Products(context).Where(p => p.Id <= 4).PageAsync<ProductDto>(Query.Search("apple"));
+		var open = await SqliteFixture.Products(context).PageAsync<ProductDto>(Query.Search("apple"));
+
+		Assert.Equal(0, restricted.Meta.TotalItems);
+		Assertions.HasIds(open, 7, 8);
+
+	}
+
+	[Fact]
+	public async Task A_collection_filter_sees_only_the_elements_its_selector_keeps() {
+
+		var config = PaginateConfig<Product>.Create(b => b
+			.WithLimits(50, 50)
+			.WithTieBreaker(p => p.Id)
+			.FilterableMany("reviewer", p => p.Reviews.Where(r => r.Rating > 2), r => r.Reviewer, PaginateFilterOperator.Eq)
+		);
+
+		var request = Query.Filter("reviewer", "$eq:ann");
+
+		// Ann reviewed products 1 and 2, the second one with the rating the selector leaves out.
+		await using var context = fixture.CreateContext();
+		var database = await SqliteFixture.Products(context).PageAsync<ProductDto>(request, config);
+		var memory = await TestData.Products().AsQueryable().PageAsync<ProductDto>(request, config);
+
+		Assertions.HasIds(database, 1);
+		Assertions.HasIds(memory, 1);
+
+	}
+
 	private sealed class Holder {
 
 		public int Id { get; set; }

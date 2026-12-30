@@ -149,6 +149,20 @@ The first lambda picks the collection, the second picks the value on one element
 `EXISTS`. It is easy to miss because the need usually looks like "I have to write a custom endpoint for this"
 — a tag filter, an order filtered by who reviewed it, a document filtered by a recipient.
 
+::: warning A caller can read what a caller can filter by
+Leaving a column out of the DTO does not hide it while a filter, a search, or a sort can use it. The response to
+`?filter.email=$sw:a` says whether an address starts with an `a`, and repeating that one letter at a time gives the
+whole address. Declare only fields the caller may know, and switch the others off with
+[`When`](/reference/configuration/#when).
+
+With `FilterableMany` this holds for every element of the collection, also for one the response never shows. Leave
+such elements out in the first lambda: `p => p.Comments.Where(c => !c.IsInternal)`.
+
+The rows are limited by the query you paginate: filters and search are joined to it with `AND`, whatever `$or` or
+`$not` the request holds. With `db.Products.Where(p => p.TenantId == tenantId)` no request returns or counts another
+tenant's product.
+:::
+
 ## Where a config lives
 
 Building one walks expression trees and freezes several dictionaries, so build it **once** and share it. The
