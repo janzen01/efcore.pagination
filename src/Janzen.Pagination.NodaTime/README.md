@@ -76,6 +76,9 @@ names the spelling it refuses.
 | `YearMonth` | `2026-01` | — (no BCL counterpart) |
 | `Duration` | `2:30:00` or ISO-8601 `PT2H30M`. The colon form refuses `2:30`; the ISO form needs no seconds. | `TimeSpan` |
 
+A bare date on an `Instant` or `LocalDateTime` field is a `400`, unless the field is declared with
+`.Filterable(…).WholeDays(zone)`: it then stands for the whole day in that time zone.
+
 An unparseable value is a `400 Value 'x' is not a valid instant.` All of them are also registered as
 projection leaf types, so the automatic projection copies them across instead of trying to recurse into them.
 `ZonedDateTime`, `Period`, and `Interval` are deliberately absent — see the integration page for why.

@@ -33,7 +33,9 @@ public interface IPaginateConfig {
 	///     Maximum number of comma-separated values in one filter list — <c>$in</c>, <c>$btw</c> and <c>$contains</c> on
 	///     a collection field. Counted per criterion, so it bounds one list rather than the request; a longer list is a
 	///     400. <see cref="ContainsLimit" /> says how <c>$contains</c> on a collection is counted, which by default is
-	///     over the whole request. Defaults to 100, set by <see cref="PaginateConfigBuilder{TEntity}.WithGuards" />.
+	///     over the whole request, and the days of <c>$in</c> on a field declared with
+	///     <see cref="PaginateConfigBuilder{TEntity}.WholeDays(TimeZoneInfo)" /> always are. Defaults to 100, set by
+	///     <see cref="PaginateConfigBuilder{TEntity}.WithGuards" />.
 	/// </summary>
 	int MaxFilterValues { get; }
 
@@ -185,7 +187,8 @@ public interface IPaginateConfigProvider<TEntity> : IPaginateConfigProvider {
 	///     config per role is the affordable route. Take that exception seriously when the condition is an authorization
 	///     outcome: every caller shares a single cached instance, so the first caller to build it decides which
 	///     fields everyone else may sort, search, and filter on. Key the cache by whatever the condition reads, or
-	///     build per request — never cache one config across callers the condition can tell apart.
+	///     build per request — never cache one config across callers the condition can tell apart. The same goes for a
+	///     time zone given to <see cref="PaginateConfigBuilder{TEntity}.WholeDays(TimeZoneInfo)" /> that depends on the caller.
 	/// </remarks>
 	new PaginateConfig<TEntity> GetConfig();
 
@@ -250,6 +253,13 @@ public sealed record PaginateFieldMetadata(string Name, Type Type, PaginateBadge
 public sealed record PaginateFilterFieldMetadata(string Name, Type Type, IReadOnlySet<PaginateFilterOperator> Operators, PaginateBadge? Badge = null) {
 
 	/// <summary>
+	///     The time zone whose whole day a date without a time stands for on this field, or <see langword="null" /> when
+	///     <see cref="PaginateConfigBuilder{TEntity}.WholeDays(TimeZoneInfo)" /> was not called for it. On a field that holds a
+	///     local time the day is the field's own and the zone has no effect.
+	/// </summary>
+	public TimeZoneInfo? WholeDayZone { get; init; }
+
+	/// <summary>
 	///     Compares two field descriptions by value, <see cref="Operators" /> included and as a <b>set</b>, so the
 	///     order it was declared in does not decide the answer. Written by hand because the synthesized version
 	///     compares that member by <b>reference</b>: the set is materialized afresh on every <c>Build()</c>, so a
@@ -268,6 +278,7 @@ public sealed record PaginateFilterFieldMetadata(string Name, Type Type, IReadOn
 			&& Name == other.Name
 			&& Type == other.Type
 			&& Badge == other.Badge
+			&& Equals(WholeDayZone, other.WholeDayZone)
 			&& PaginateStructuralEquality.SetEquals(Operators, other.Operators);
 
 	}
@@ -280,6 +291,7 @@ public sealed record PaginateFilterFieldMetadata(string Name, Type Type, IReadOn
 		hash.Add(Name);
 		hash.Add(Type);
 		hash.Add(Badge);
+		hash.Add(WholeDayZone);
 		hash.Add(PaginateStructuralEquality.SetHash(Operators));
 
 		return hash.ToHashCode();
@@ -354,7 +366,7 @@ public sealed class PaginateConfig<TEntity> : IPaginateConfig {
 
 		FilterableFields = [
 			.. filterableFields.Values
-				.Select(field => new PaginateFilterFieldMetadata(field.Name, field.Type, field.Operators, field.Badge))
+				.Select(field => new PaginateFilterFieldMetadata(field.Name, field.Type, field.Operators, field.Badge) { WholeDayZone = field.WholeDayZone })
 		];
 
 		// The sort side of _defaultSearchFields, and for the same reason: a default sort disabled by When(false)
@@ -773,6 +785,33 @@ public sealed class PaginateConfigBuilder<TEntity> {
 		_filterableFields[name] = field;
 		_lastField = field;
 		return this;
+	}
+
+	/// <summary>
+	///     Makes a date without a time stand for its whole day in UTC on the filterable field declared immediately before
+	///     this call. See <see cref="WholeDays(TimeZoneInfo)" />.
+	/// </summary>
+	public PaginateConfigBuilder<TEntity> WholeDays() { return WholeDays(TimeZoneInfo.Utc); }
+
+	/// <summary>
+	///     Makes a date without a time stand for its whole day in <paramref name="zone" /> on the filterable field declared
+	///     immediately before this call: <c>$eq:2026-08-23</c> matches everything of that day, and <c>$btw</c> and <c>$lte</c>
+	///     include the last day to its end. A value that carries a time keeps its meaning. Without this call a date is midnight
+	///     in UTC on a <see cref="DateTime" /> or <see cref="DateTimeOffset" /> field.
+	/// </summary>
+	/// <remarks>
+	///     The field has to hold a date with a time and be comparable, otherwise the call throws. The zone does not apply to
+	///     a type that holds a local time, where a day needs none. The zone is fixed when the configuration is built, so
+	///     a configuration that takes it from the user must not be shared between users in different zones.
+	/// </remarks>
+	public PaginateConfigBuilder<TEntity> WholeDays(TimeZoneInfo zone) {
+
+		ArgumentNullException.ThrowIfNull(zone);
+		if (_lastField is not PaginateFilterField field) throw new InvalidOperationException("WholeDays must be called immediately after a Filterable or FilterableMany field.");
+
+		field.UseWholeDays(zone);
+		return this;
+
 	}
 
 	/// <summary>

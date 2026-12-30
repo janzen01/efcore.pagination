@@ -131,6 +131,18 @@ where the cost of a query gets decided. `$eq` and `$in` on an indexed column are
 unindexed text column is a sequential scan a caller can trigger at will. Grant the operators a screen uses,
 not the full set.
 
+A **date picker** sends a date, and the column usually holds a moment. `WholeDays` makes the date stand for its whole day
+in the zone you name, so the last day of a range is not lost:
+
+```csharp
+// ?filter.createdAt=$btw:2026-08-01,2026-08-31  → all of August, to the end of the 31st
+.Filterable("createdAt", p => p.CreatedAt)
+    .WholeDays(TimeZoneInfo.FindSystemTimeZoneById("Europe/Prague"))
+```
+
+[`WholeDays`](/reference/configuration/#wholedays) in the reference says which types it takes and what it means for a
+shared config.
+
 For values that live on a **child collection**, `FilterableMany` filters the entity by *any* matching element,
 without you writing the join:
 

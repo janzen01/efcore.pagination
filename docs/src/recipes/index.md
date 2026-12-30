@@ -84,6 +84,8 @@ public static PaginateConfig<Article> For(bool isModerator) =>
     ByModerator.GetOrAdd(isModerator, Build);
 ```
 
+A zone given to [`WholeDays`](/reference/configuration/#wholedays) belongs in the key as well when it depends on the user.
+
 Key it on the **permissions**, never on the user. One config per distinct combination of gates is the whole
 population, and it is almost always small — if it is not, the gating probably belongs in the `IQueryable`
 rather than in the config.

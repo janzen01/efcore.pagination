@@ -376,8 +376,13 @@ independent of each other — consumers pick the extensions they need:
   `.WithGuards(…)`, `.WithContainsLimit(…)`, `.WithMinSearchLength(n)`, `.WithMaxOffset(n)`, `.AllowUnlimited(maxRows)`, `.Sortable(name, expr)`, `.DefaultSortBy(…)`, `.WithTieBreaker(expr)` (unique key appended as the
   final order → deterministic paging), `.Searchable(name, expr)`, `.IgnoreSearchByInQueryParam()`,
   `.Filterable(name, expr, ops…)`, `.FilterableMany(name, coll, expr, ops…)` (matches any element → `Any(...)`), plus
-  `.ShowBadge(name, cssClass?)` / `.When(bool)` on the field declared immediately before. Often exposed via an
-  `IPaginateConfigProvider<T>`.
+  `.ShowBadge(name, cssClass?)` / `.When(bool)` on the field declared immediately before, and `.WholeDays(zone?)` on the
+  filterable one. Often exposed via an `IPaginateConfigProvider<T>`. A method for one field carries no `With`: every
+  `With…` is for the whole configuration.
+  **`WholeDays`** makes a bare date a half-open range on the **bare column**, never a function over it, so an index can serve it.
+  The start of a day goes through the field's own parser as text, which is why the core needs no NodaTime. Don't replace
+  its lines with `TimeZoneInfo.ConvertTimeToUtc`: that throws where the clock skips midnight and picks the later of two
+  midnights. Checked against NodaTime's `AtStartOfDay` over every zone from 2010 to 2029, with no difference.
   **`PaginateConfigDefaults`** is the shared-limits object: passed to `Create(defaults, b => …)`, or assigned once
   to the static `PaginateConfigDefaults.Shared`. Resolution is `WithX` > the passed object > `Shared` > the engine
   constant, read at `Build()` time — so a shared value is a default, never a ceiling a config cannot raise, and a
