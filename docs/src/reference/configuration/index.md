@@ -398,6 +398,9 @@ is a `400`, because `ILike` was granted to `categoryName` and not to `price`.
 Grant operators deliberately rather than passing the full set. Each one is a query shape the database has to
 serve, and `$ilike` on an unindexed text column is a sequential scan any caller can trigger at will.
 
+A field declared here can be read through its filter even when the response leaves it out; see
+[What is addressable, and how](/guide/configuration/#what-is-addressable-and-how).
+
 `TValue` decides how raw strings are parsed and which operators the engine can build at all: the string
 pattern operators need a `string` field, `$contains` needs a string or a collection, and the comparisons need
 a type that carries an ordering. Granting one the type cannot carry is a configuration error, not a request
