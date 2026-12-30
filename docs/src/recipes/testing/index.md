@@ -99,6 +99,37 @@ public void Config_builds() => Assert.NotNull(ProductPaginateConfigProvider.Conf
 
 A static config field is initialized lazily, so touching it is what runs the validation.
 
+## Test that every field works
+
+A field the database cannot sort or filter by builds fine, and fails on the first request that uses it. A test of the
+endpoint does not see it, because it does not try every field with every operator. One call does:
+
+```csharp
+[Fact]
+public void Every_field_works() {
+
+    using var db = new AppDbContext(
+        new DbContextOptionsBuilder<AppDbContext>().UseNpgsql("Host=nowhere").Options
+    );
+
+    Assert.Empty(ProductPaginateConfigProvider.Config.FindProblems(db.Products));
+
+}
+```
+
+Nothing connects to a server, so the connection string can say anything. The provider matters: use the one you deploy on.
+
+A kind of problem you mean to have is left out by name:
+
+```csharp
+var problems = config.FindProblems(db.Products)
+    .Where(p => p.Kind != PaginateConfigProblemKind.DuplicateField);
+
+Assert.Empty(problems);
+```
+
+[`FindProblems`](/reference/configuration/#findproblems) lists what it finds and what it does not.
+
 ## Assert the SQL, without running it
 
 `ApplyPagination` composes the page query and stops there, so `ToQueryString()` prints the statement the

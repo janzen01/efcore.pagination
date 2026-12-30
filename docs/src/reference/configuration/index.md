@@ -54,6 +54,9 @@ default sort **or** a tie-breaker", and a configuration that omits it no longer 
 So a config that compiles can still throw on first use. Build it in a startup path, or in a test, rather than
 lazily on the first request.
 
+None of these checks knows the database. A field it cannot translate builds without a word;
+[`FindProblems`](#findproblems) is what finds it.
+
 ---
 
 ## Limits
@@ -909,3 +912,46 @@ Four small records carry that metadata, and you will hold them if you build anyt
 you to unwrap it. The OpenAPI transformer does exactly that, and
 [its table](/integrations/aspnetcore/openapi/#types-and-examples) is a reasonable mapping to copy if you are
 rendering the same metadata somewhere else.
+
+## Checking the configuration
+
+### `FindProblems` <Badge type="tip" text="11.0.2" />
+
+```csharp
+IReadOnlyList<PaginateConfigProblem> problems = config.FindProblems(db.Products);
+```
+
+Translates every declared field to SQL, with every operator it allows, and returns what is wrong. An empty list means
+that all of it works. It belongs in a test: [Testing](/recipes/testing/#test-that-every-field-works) has one.
+
+It runs no query and opens no connection. The fields [`When(false)`](#when) switched off are checked as well.
+
+| `Kind` | What it means | What a caller would get |
+|---|---|---|
+| `NotTranslatable` | The database provider cannot translate the sort, the search, or the filter: a method of your own, a `[NotMapped]` property, a `DateTimeOffset` range on SQLite. | `500` |
+| `AlwaysRejected` | The engine refuses every value, e.g., because nothing [reads the type](/integrations/custom-types/), or because `$btw` needs two values and `WithGuards` allows one. | `400` |
+| `TieBreakerNotUnique` | The model has no key and no unique index over the tie-breaker alone, or the column can be null. | a row on two pages, another on none |
+| `TextOrderedEnum` | A range over an enum the model stores as text, which is [compared alphabetically](/reference/query-string/#lt-lte-gt-gte-—-comparisons). | the wrong rows |
+| `DuplicateField` | The same name is declared twice for the same purpose, and [only the last one counts](#create-and-what-it-defers). | the field you did not mean |
+| `NotChecked` | No sample value fits a type of your own, so the filter was not tried. | not known |
+
+A problem has the `Field` it is about, which is `null` for the tie-breaker, the `Kind`, and a `Message` with the operators
+and the reason. The message can quote the query and the model, so keep it out of responses.
+
+**Pass the source the endpoint pages over**, with its joins and projections, on a context of the provider you deploy on.
+Another provider answers for itself: SQLite refuses dates that PostgreSQL takes, and the in-memory provider of EF Core
+takes nearly everything.
+
+**Not every kind has to be a mistake.** Overriding a shared declaration on purpose is a `DuplicateField`, and a unique
+constraint only the database knows leaves a `TieBreakerNotUnique`. Leave such a kind out in the test.
+
+**What it does not find:**
+
+- what only an execution shows, e.g., a value the driver refuses, such as a `DateTime` in
+  [`timestamp without time zone`](/integrations/postgresql/#datetime-in-a-timestamp-column);
+- a slow query or a missing index;
+- a tie-breaker that is not a plain property of the entity, or that a join repeats;
+- a projection to a response type. That one fails on every request, so any test of the endpoint finds it.
+
+**Rejects:** a `null` source → `ArgumentNullException`; a source that is not a query of an EF Core context →
+`ArgumentException`. A source that does not translate by itself throws EF Core's own exception.

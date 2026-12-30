@@ -361,6 +361,7 @@ public sealed class PaginateConfig<TEntity> : IPaginateConfig {
 
 	private readonly FrozenDictionary<string, PaginateSortField> _sortableFields;
 	private readonly IReadOnlyList<PaginateSort> _enabledDefaultSorts;
+	private readonly IReadOnlyCollection<PaginateConfigProblem> _replacedFields;
 
 	internal PaginateConfig(
 		PaginateLimits limits,
@@ -371,7 +372,8 @@ public sealed class PaginateConfig<TEntity> : IPaginateConfig {
 		bool ignoreSearchByInQueryParam,
 		LambdaExpression? tieBreakerSelector,
 		PaginateSortDirection tieBreakerDirection,
-		IPaginateLikeStrategy? likeStrategy
+		IPaginateLikeStrategy? likeStrategy,
+		IReadOnlyCollection<PaginateConfigProblem> replacedFields
 	) {
 
 		DefaultLimit = limits.DefaultLimit;
@@ -395,6 +397,7 @@ public sealed class PaginateConfig<TEntity> : IPaginateConfig {
 		TieBreakerSelector = tieBreakerSelector;
 		TieBreakerDirection = tieBreakerDirection;
 		LikeStrategy = likeStrategy;
+		_replacedFields = replacedFields;
 
 		SortableFields = [
 			.. sortableFields.Values
@@ -496,6 +499,26 @@ public sealed class PaginateConfig<TEntity> : IPaginateConfig {
 	internal IReadOnlyList<PaginateSort> GetEnabledDefaultSorts() { return _enabledDefaultSorts; }
 
 	/// <summary>
+	///     Checks the whole configuration against the database provider of <paramref name="source" /> and returns what is wrong
+	///     with it, which is nothing for a sound one. Meant for a test: <c>Assert.Empty(config.FindProblems(db.Products))</c>.
+	/// </summary>
+	/// <remarks>
+	///     Every field is translated to SQL with every operator it allows, the fields <c>When(false)</c> switched off included,
+	///     so a mistake in one of them does not wait for the first request that uses it. No query runs and no connection opens:
+	///     a context with a made-up connection string will do, as long as it uses the provider the application runs on. Pass
+	///     the source the endpoint pages over, with its joins and projections. What only an execution shows, e.g., a value the
+	///     driver refuses, is not found. Throws when <paramref name="source" /> is not a query of an EF Core context, or does not
+	///     translate by itself.
+	/// </remarks>
+	[RequiresUnreferencedCode(PaginateQueryableExtensions.AotIncompatibleMessage)]
+	[RequiresDynamicCode(PaginateQueryableExtensions.AotIncompatibleMessage)]
+	public IReadOnlyList<PaginateConfigProblem> FindProblems(IQueryable<TEntity> source) {
+		ArgumentNullException.ThrowIfNull(source);
+
+		return [.. _replacedFields, .. new PaginateConfigCheck<TEntity>(source, this).Run(_sortableFields.Values, _searchableFields.Values, _filterableFields.Values)];
+	}
+
+	/// <summary>
 	///     Builds an immutable <see cref="PaginateConfig{TEntity}" /> for an entity using the fluent builder, falling
 	///     back to <see cref="PaginateConfigDefaults.Shared" /> for anything the builder does not set.
 	/// </summary>
@@ -572,6 +595,9 @@ public sealed class PaginateConfigBuilder<TEntity> {
 	private PaginateNullOrder? _defaultNullOrder;
 	private IPaginateFieldTarget? _lastField;
 	private bool _defaultSortFollowsLastField;
+
+	// The dictionaries hold only the last declaration of a name, so an earlier one is noted here for FindProblems.
+	private readonly HashSet<PaginateConfigProblem> _replacedFields = [];
 
 	/// <summary>Sets the default and maximum page size. Required — <c>Build()</c> throws if limits are not configured.</summary>
 	public PaginateConfigBuilder<TEntity> WithLimits(int defaultLimit, int maxLimit) {
@@ -707,7 +733,7 @@ public sealed class PaginateConfigBuilder<TEntity> {
 		ArgumentNullException.ThrowIfNull(selector);
 
 		var field = new PaginateSortField(name, selector, typeof(TValue));
-		_sortableFields[name] = field;
+		Store(_sortableFields, name, field, "Sort");
 		return Declare(field);
 
 	}
@@ -960,13 +986,19 @@ public sealed class PaginateConfigBuilder<TEntity> {
 	}
 
 	private PaginateConfigBuilder<TEntity> DeclareSearch(PaginateSearchField<TEntity> field) {
-		_searchableFields[field.Name] = field;
+		Store(_searchableFields, field.Name, field, "Search");
 		return Declare(field);
 	}
 
 	private PaginateConfigBuilder<TEntity> DeclareFilter(PaginateFilterField field) {
-		_filterableFields[field.Name] = field;
+		Store(_filterableFields, field.Name, field, "Filter");
 		return Declare(field);
+	}
+
+	private void Store<TField>(Dictionary<string, TField> fields, string name, TField field, string purpose) {
+		if (fields.ContainsKey(name)) _replacedFields.Add(new PaginateConfigProblem(name, PaginateConfigProblemKind.DuplicateField, $"{purpose} '{name}': declared more than once; only the last declaration is used."));
+
+		fields[name] = field;
 	}
 
 	private PaginateConfigBuilder<TEntity> Declare(IPaginateFieldTarget field) {
@@ -1157,7 +1189,8 @@ public sealed class PaginateConfigBuilder<TEntity> {
 			_ignoreSearchByInQueryParam,
 			_tieBreakerSelector,
 			_tieBreakerDirection,
-			_likeStrategy
+			_likeStrategy,
+			[.. _replacedFields]
 		);
 
 		T? Resolve<T>(T? own, Func<PaginateConfigDefaults, T?> read) where T : struct { return own ?? (defaults is null ? null : read(defaults)) ?? read(shared); }

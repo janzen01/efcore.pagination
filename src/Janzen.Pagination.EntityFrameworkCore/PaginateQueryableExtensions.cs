@@ -327,12 +327,16 @@ public static class PaginateQueryableExtensions {
 
 	}
 
+	internal static EntityQueryRootExpression? FindRoot(Expression expression) {
+		while (expression is MethodCallExpression { Arguments: [var source, ..] }) expression = source;
+
+		return expression as EntityQueryRootExpression;
+	}
+
 	// Only a relational provider annotates its model with "Relational:" names, and the model is reached through the
 	// query root. A query without an entity root (SqlQuery) exists on relational providers only.
 	internal static bool IsNonRelational(Expression expression) {
-		while (expression is MethodCallExpression { Arguments: [var source, ..] }) expression = source;
-
-		return expression is EntityQueryRootExpression root
+		return FindRoot(expression) is { } root
 			&& !root.EntityType.Model.GetRuntimeAnnotations().Any(annotation => annotation.Name.StartsWith("Relational:", StringComparison.Ordinal));
 	}
 
@@ -342,9 +346,7 @@ public static class PaginateQueryableExtensions {
 	// does not refuse it. It counts as SQLite too, where the second form of a value is one the database does not find.
 	internal static bool MayBe(string provider, Expression expression) {
 
-		while (expression is MethodCallExpression { Arguments: [var source, ..] }) expression = source;
-
-		if (expression is not EntityQueryRootExpression { EntityType.Model.ModelDependencies: { } dependencies }) return true;
+		if (FindRoot(expression) is not { EntityType.Model.ModelDependencies: { } dependencies }) return true;
 
 		for (var type = dependencies.TypeMappingSource.GetType(); type is not null; type = type.BaseType) {
 			if (type.Namespace?.Contains(provider, StringComparison.Ordinal) == true) return true;
@@ -356,7 +358,7 @@ public static class PaginateQueryableExtensions {
 
 	[RequiresUnreferencedCode(AotIncompatibleMessage)]
 	[RequiresDynamicCode(AotIncompatibleMessage)]
-	private static IQueryable<TEntity> ApplySorts<TEntity>(IQueryable<TEntity> query, IReadOnlyList<(LambdaExpression Selector, bool Descending, PaginateNullOrder Nulls)> sorts) {
+	internal static IQueryable<TEntity> ApplySorts<TEntity>(IQueryable<TEntity> query, IReadOnlyList<(LambdaExpression Selector, bool Descending, PaginateNullOrder Nulls)> sorts) {
 
 		// Asked here rather than threaded down from Compose: sorting is resolved separately from the composed
 		// query, and one of the two callers has no context object to carry. A sort key crossing a navigation
@@ -452,10 +454,7 @@ public static class PaginateQueryableExtensions {
 
 		request.EnsureValid();
 
-		bool useDatabaseFunctions = UseDatabaseFunctions(source.Provider);
-		// Resolved per query, so a configuration naming its own strategy is unaffected by whatever the last
-		// AddPagination callback wrote to the process-wide static -- which is how one process serves two providers.
-		var context = new PaginateExpressionContext(useDatabaseFunctions, IsInMemory(source.Provider), config.LikeStrategy ?? PaginateLikeDefaults.Strategy, config.MinSearchLength, config.MaxSearchLength, IsNonRelational(source.Expression), MayBe("SqlServer", source.Expression), MayBe("Sqlite", source.Expression));
+		var context = CreateContext(source, config);
 
 		// Trimmed once, for the guards, the query, and the echo alike, so all three speak of the term that is actually
 		// searched for: a three-space-padded "a" must not satisfy a minimum of 3. A whitespace-only term runs no
@@ -467,6 +466,21 @@ public static class PaginateQueryableExtensions {
 
 		return (query, limit, search, searchBy);
 
+	}
+
+	// Resolved per query, so a configuration naming its own strategy is unaffected by whatever the last
+	// AddPagination callback wrote to the process-wide static -- which is how one process serves two providers.
+	internal static PaginateExpressionContext CreateContext<TEntity>(IQueryable<TEntity> source, PaginateConfig<TEntity> config) {
+		return new PaginateExpressionContext(
+			UseDatabaseFunctions(source.Provider),
+			IsInMemory(source.Provider),
+			config.LikeStrategy ?? PaginateLikeDefaults.Strategy,
+			config.MinSearchLength,
+			config.MaxSearchLength,
+			IsNonRelational(source.Expression),
+			MayBe("SqlServer", source.Expression),
+			MayBe("Sqlite", source.Expression)
+		);
 	}
 
 	/// <summary>

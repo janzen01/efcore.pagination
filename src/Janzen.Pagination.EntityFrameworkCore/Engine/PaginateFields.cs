@@ -86,7 +86,7 @@ internal abstract class PaginateFilterField(
 
 	// What `$contains` iterates over, resolved from the declared type at Build() rather than by walking the
 	// interface list on every criterion — it is fixed for the life of the configuration.
-	private Type? ElementType { get; } = GetEnumerableElementType(type);
+	internal Type? ElementType { get; } = GetEnumerableElementType(type);
 
 	public IReadOnlySet<PaginateFilterOperator> Operators { get; } = operators;
 

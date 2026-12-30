@@ -121,6 +121,19 @@ var next = response.Meta.HasNextPage
 .WithGuards(maxFilterValues: 25, maxSortFields: 3)   // an omitted guard is left unset, not reset
 ```
 
+## Checking a configuration
+
+A field the database cannot translate builds fine and fails on the first request that uses it. `FindProblems` tries every
+field with every operator, without running a query or opening a connection, so one test covers them all:
+
+```csharp
+Assert.Empty(config.FindProblems(db.Products));
+```
+
+It also reports a tie-breaker that is not unique, a filter whose type nothing can read, a range over an enum stored as text,
+and a name declared twice. See
+[Configuration API](https://janzen01.github.io/efcore.pagination/v11.0.x/reference/configuration/#findproblems).
+
 ## Shared limits and guards
 
 Every limit and guard, the search mode, and the null order can come from a shared object instead of being retyped per resource —
