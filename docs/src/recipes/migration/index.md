@@ -6,8 +6,9 @@ mostly keeps working when the backend becomes .NET. "Mostly" is what this page i
 what is shaped differently, and what is not here at all.
 
 ::: info
-Written against nestjs-paginate's documented contract. It is a separate project on its own release cycle —
-check its current README before relying on a row below.
+Written against nestjs-paginate's documented contract; the sections on operators were checked against version 16 in
+December 2026. It is a separate project on its own release cycle, and its contract changes between majors — check its
+current README before relying on a row below.
 :::
 
 ## The query string
@@ -23,12 +24,12 @@ check its current README before relying on a row below.
 | `select=id,name` | **absent** | see [columns are not client-selectable](#columns-are-not-client-selectable) |
 | `withDeleted` | **absent** | soft delete is your `IQueryable`'s business, not the paginator's |
 | `cursor` | **absent** | offset paging only |
-| `filter=` expression | **absent** | boolean logic uses [`$and` / `$or` prefixes](/reference/query-string/#and-or-—-combining-criteria-on-one-field) instead |
+| `filter=` expression | **absent, and ignored** | the only one here that returns **rows the client did not ask for** — see [boolean logic](#boolean-logic) |
 
 Anything not on this list is ignored rather than rejected — including parameters that were meaningful to
 nestjs-paginate, so a client that still sends `select` or `withDeleted` pages normally instead of failing.
 That is worth knowing during a gradual migration, because it also means those parameters silently stop
-having an effect.
+having an effect. For `select` that costs bytes; for `filter=` it means unfiltered rows.
 
 ## Operators
 
@@ -36,15 +37,27 @@ Every operator token carries over, with the same spelling:
 
 `$eq` `$in` `$null` `$sw` `$ilike` `$contains` `$lt` `$lte` `$gt` `$gte` `$btw`, plus the `$not` modifier.
 
-Two differences in how they combine:
+### Boolean logic
 
-- **Repeating `filter.<field>` means `AND` in both.** `?filter.rank=$gte:20&filter.rank=$lte:50` is a range
-  either way.
-- **`OR` does not need a second syntax.** nestjs-paginate expresses it through a separate `filter=` expression
-  language; here it is a prefix on the criterion itself —
-  `?filter.status=$eq:Active&filter.status=$or:$eq:Draft`. The cost of that is symmetrical: there is no way to
-  express boolean logic *across* different fields, which the expression form allows. Different fields are
-  always `AND`.
+Repeating `filter.<field>` means `AND` in both: `?filter.rank=$gte:20&filter.rank=$lte:50` is a range either way.
+`OR` depends on the version the client was written for:
+
+| Client | How it writes `OR` | Here |
+|--------|--------------------|------|
+| 15 and later | only as a `filter=` expression; the `$and` / `$or` prefixes are gone | **ignored**, so the client gets every row. Rewrite each one: on one field as `?filter.status=$eq:Active&filter.status=$or:$eq:Draft` |
+| 11 to 14 | a prefix on the criterion | the same on one field. A leading `$or:` on **several** columns meant `OR` across them there, and is a `400` here |
+
+There is no `OR` across different fields, which the expression form allows. Declare the combination as a field of its
+own: `.Filterable("hot", p => p.Status == ProductStatus.Active || p.Rank > 90, PaginateFilterOperator.Eq)`.
+
+### Two filters on one relation
+
+`?filter.toys.name=$eq:Ball&filter.toys.size=$gt:3` finds a parent with **one toy that is both** there. Here each filter
+asks on its own, so a parent with a small ball and a large bear matches too, and nothing reports the difference. Declare
+a condition that has to hold for one element as a field of its own:
+`.Filterable("largeBall", p => p.Toys.Any(t => t.Name == "Ball" && t.Size > 3), PaginateFilterOperator.Eq)`.
+
+### `$contains`
 
 `$contains` is worth checking against your data. Here it means substring on a string field and set containment
 on a collection field, where **all** listed values must be present.

@@ -1,3 +1,4 @@
+using Janzen.Pagination.AspNetCore;
 using Janzen.Pagination.AspNetCore.OpenApi;
 using Janzen.Pagination.EntityFrameworkCore.DependencyInjection;
 using Janzen.Pagination.EntityFrameworkCore.Like;
@@ -6,6 +7,7 @@ using Janzen.Pagination.NodaTime;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,6 +19,7 @@ using NodaTime;
 
 using System.Linq.Expressions;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Janzen.Pagination.Tests.AspNetCore;
 
@@ -335,6 +338,25 @@ public sealed class EveryValueTypeConfigProvider : IPaginateConfigProvider<Every
 
 }
 
+/// <summary>An enum whose members carry the names a JSON response writes.</summary>
+public sealed class WireNamedEnumConfigProvider : IPaginateConfigProvider<ValueWireGrammarEnumTests.Job> {
+
+	public PaginateConfig<ValueWireGrammarEnumTests.Job> GetConfig() { return ValueWireGrammarEnumTests.Jobs; }
+
+}
+
+/// <summary>An action that leaves the binding source of <see cref="PaginateQuery" /> to the framework.</summary>
+[ApiController, Route("mvc-bare")]
+public sealed class BareQueryController : ControllerBase {
+
+	[HttpGet]
+	[PaginatedQuery<DocumentedConfigProvider>]
+	public Task<PaginatedResponse<ProductDto>> List(PaginateQuery request, CancellationToken ct) {
+		return TestData.Products().AsQueryable().PaginateAsync<Product, ProductDto>(request, DocumentedConfigProvider.Config, Request, ct);
+	}
+
+}
+
 /// <summary>
 ///     Starts a real application once and captures its OpenAPI document. Constructing an
 ///     <c>OpenApiOperationTransformerContext</c> by hand would test the transformer in isolation; running the
@@ -375,6 +397,7 @@ public sealed class OpenApiDocumentFixture : IAsyncLifetime {
 		// Two operations, one provider type: the transformer used to construct it once per operation.
 		app.MapGet("/counted-a", () => Results.Ok()).WithPagination<CountingConfigProvider>();
 		app.MapGet("/counted-b", () => Results.Ok()).WithPagination<CountingConfigProvider>();
+		app.MapGet("/wire-named-enum", () => Results.Ok()).WithPagination<WireNamedEnumConfigProvider>();
 		app.MapGet("/plain", () => Results.Ok());
 
 		await app.StartAsync();
@@ -412,6 +435,21 @@ public sealed class OpenApiTests(OpenApiDocumentFixture fixture) : IClassFixture
 		return Parameters(path).EnumerateArray()
 			.Single(p => p.GetProperty("name").GetString() == name)
 			.GetProperty("description").GetString()!;
+	}
+
+	/// <summary>
+	///     A bare <c>PaginateQuery</c> on an <c>[ApiController]</c> is inferred as the body. The binder reads the
+	///     query string whatever the source says, and a client generated from a <c>GET</c> with a body cannot call it.
+	/// </summary>
+	[Fact]
+	public void An_action_without_a_binding_source_publishes_no_request_body() {
+		Assert.False(fixture.Document.GetProperty("paths").GetProperty("/mvc-bare").GetProperty("get").TryGetProperty("requestBody", out _));
+		Assert.Equal(ParameterNames("/products"), ParameterNames("/mvc-bare"));
+	}
+
+	[Fact]
+	public void An_enum_filter_publishes_the_names_a_response_carries() {
+		Assert.Contains("Value type: `Draft | in_work | 3d_secure | closed | Closed`", Description("/wire-named-enum", "filter.phase"), StringComparison.Ordinal);
 	}
 
 	/// <summary>
@@ -837,6 +875,83 @@ public sealed class OpenApiTests(OpenApiDocumentFixture fixture) : IClassFixture
 		};
 
 		await Assert.ThrowsAsync<OperationCanceledException>(() => new PaginatedQueryOperationTransformer().TransformAsync(new OpenApiOperation(), context, new CancellationToken(true)));
+
+	}
+
+}
+
+/// <summary>
+///     The schema of the response envelope. The generator marks only constructor parameters as required, so a
+///     client generated from the document read an always-sent member as optional.
+/// </summary>
+public sealed class OpenApiEnvelopeTests {
+
+	private static async Task<JsonElement> SchemasAsync(Action<JsonSerializerOptions>? configure = null) {
+
+		var builder = WebApplication.CreateBuilder();
+		builder.WebHost.UseUrls("http://127.0.0.1:0");
+		builder.Logging.ClearProviders();
+		builder.Services.AddPagination(pagination => pagination.AddAspNetCore());
+		builder.Services.AddOpenApi(options => options.AddOperationTransformer<PaginatedQueryOperationTransformer>());
+		if (configure is not null) builder.Services.ConfigureHttpJsonOptions(options => configure(options.SerializerOptions));
+
+		await using var app = builder.Build();
+
+		app.MapOpenApi();
+		app.MapGet("/products", (HttpRequest request) => TestData.Products().AsQueryable()
+			.PaginateAsync<Product, ProductDto>(request.ToPaginateQuery(), DocumentedConfigProvider.Config, request)
+		).WithPagination<DocumentedConfigProvider>();
+
+		await app.StartAsync(TestContext.Current.CancellationToken);
+
+		using var client = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
+		string json = await client.GetStringAsync("/openapi/v1.json", TestContext.Current.CancellationToken);
+
+		await app.StopAsync(TestContext.Current.CancellationToken);
+
+		return JsonDocument.Parse(json).RootElement.GetProperty("components").GetProperty("schemas").Clone();
+
+	}
+
+	private static string[] Properties(JsonElement schemas, string name) {
+		return [.. schemas.GetProperty(name).GetProperty("properties").EnumerateObject().Select(property => property.Name).Order()];
+	}
+
+	private static string[] Required(JsonElement schemas, string name) {
+		return [.. schemas.GetProperty(name).GetProperty("required").EnumerateArray().Select(member => member.GetString()!).Order()];
+	}
+
+	[Theory]
+	[InlineData(nameof(PaginatedMeta))]
+	[InlineData(nameof(PaginatedLinks))]
+	public async Task Every_member_of_the_envelope_is_required(string name) {
+		var schemas = await SchemasAsync();
+		Assert.Equal(Properties(schemas, name), Required(schemas, name));
+	}
+
+	[Fact]
+	public async Task A_host_that_drops_nulls_keeps_the_nullable_members_optional() {
+
+		var schemas = await SchemasAsync(options => options.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull);
+
+		Assert.Equal(Properties(schemas, nameof(PaginatedMeta)).Except(["search"]), Required(schemas, nameof(PaginatedMeta)));
+		Assert.DoesNotContain("current", Required(schemas, nameof(PaginatedLinks)));
+
+	}
+
+	/// <summary>
+	///     The web defaults let a client <i>send</i> a number as a string, and the generator then publishes the union
+	///     on a response too, where only a host that writes numbers as strings sends one.
+	/// </summary>
+	[Fact]
+	public async Task The_counters_are_integers_unless_the_host_writes_numbers_as_strings() {
+
+		var counter = (await SchemasAsync()).GetProperty(nameof(PaginatedMeta)).GetProperty("properties").GetProperty("totalItems");
+		Assert.Equal("integer", counter.GetProperty("type").GetString());
+		Assert.False(counter.TryGetProperty("pattern", out _));
+
+		var schemas = await SchemasAsync(options => options.NumberHandling = JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString);
+		Assert.Equal(JsonValueKind.Array, schemas.GetProperty(nameof(PaginatedMeta)).GetProperty("properties").GetProperty("totalItems").GetProperty("type").ValueKind);
 
 	}
 

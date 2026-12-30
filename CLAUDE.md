@@ -656,19 +656,13 @@ The package version's **first component tracks the .NET / EF Core major it targe
   straight after — left in place, it would make every rule here optional for the maintainer. A rename
   triggers no `push`, so dispatch CodeQL (`workflow_dispatch`) on both branches afterwards; the weekly
   schedule only ever runs on the default branch.
-- **A feature is delivered to both lines while the previous one is in its parallel window** — until three
-  months after the newer line's stable release (`11.0.0` GA + 3 months); after that the previous line takes
-  fixes on request only. The mechanics are fixed by the ruleset: linear history plus squash-only rule out a
-  merge-forward, so a feature is **one PR into the older line first** — opened with `--base release/10.x`,
-  because a new PR defaults to `master` — **then a forward-port**: `git cherry-pick -x <squash sha>` onto a
-  branch off the newer line, a second PR with the same title and `Forward-port of #<PR>` in its body. Oldest
-  first because the newer line accumulates the renames and breaks of its major, so the forward-port is where
-  the conflicts belong. Each line carries its own `<Version>`, its own `PublicAPI.Unshipped.txt` and its own
-  `docs/src`, so a feature edits all three on each branch. A forward-port that adds a link to a new page into
-  a package README cannot pass `verify-frozen-urls.mjs` on `master` before the older line has released that
-  page, because `master` archives the older line from its tag — hold the README half of the forward-port
-  until then. A change that exists only for the newer line (its breaking-change bundle) is an ordinary PR
-  with no counterpart.
+- **A feature is delivered to `master` first** — the newest line. It reaches the previous line only as a
+  **backport**, where that line wants it: `git cherry-pick -x <squash sha>` onto a branch off `release/10.x`, a
+  PR opened with `--base release/10.x` (a new PR defaults to `master`), the same title and `Backport of #<PR>`
+  in its body. Linear history plus squash-only rule out a merge in either direction. Each line carries its own
+  `<Version>`, `PublicAPI.Unshipped.txt` and `docs/src`, so a backport edits all three again on its branch, and
+  its README links name that line's own copy (`/v10.1.x/`). **Every backport, feature or fix, waits for the
+  maintainer's explicit word**; the work on `master` never assumes one.
 - **No four-part versions.** NuGet drops a zero fourth component (`10.1.0.0` *is* `10.1.0`) and treats `1`, `1.0`,
   `1.0.0` and `1.0.0.0` as equal, so the component count would flicker per release. Three components only.
 - Version lives in `<Version>` in [Directory.Build.props](Directory.Build.props) — there is **no MinVer** here.
