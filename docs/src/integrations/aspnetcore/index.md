@@ -240,6 +240,19 @@ original type. A parser of your own that decodes a value and then quotes the res
 of the caller's text stays in the entry, personal data included.
 :::
 
+### In traces and access logs
+
+`search` and every `filter.<field>` value are part of the URL, so whatever records URLs records them. Since ASP.NET Core
+11 that includes the framework itself: the built-in request activity carries the whole query string as `url.query`, with
+only a few well-known secret names redacted. If people search your API for names or e-mail addresses, switch it off
+before the host is built:
+
+```csharp
+AppContext.SetSwitch("Microsoft.AspNetCore.Hosting.SuppressActivityUrlQuery", true);
+```
+
+The same goes for the access logs of a reverse proxy, which this switch does not reach.
+
 ---
 
 ## Links

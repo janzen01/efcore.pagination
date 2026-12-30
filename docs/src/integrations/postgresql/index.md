@@ -16,7 +16,7 @@ Which SQL they become is a single **process-wide** strategy.
 | Strategy | Registered by | Emits | Case-insensitive? |
 |----------|---------------|-------|-------------------|
 | Portable *(default)* | nothing — it is the fallback | `EF.Functions.Like` → SQL `LIKE` | **whatever the engine does** — see below |
-| PostgreSQL | `.UsePostgreSql()` | `NpgsqlDbFunctionsExtensions.ILike` → SQL `ILIKE` | yes, always |
+| PostgreSQL | `.UsePostgreSql()` | `NpgsqlDbFunctionsExtensions.ILike` → SQL `ILIKE` | yes — for ASCII letters only in a database with the libc `C` locale, where `novák` does not find `NOVÁK` |
 
 ```csharp
 builder.Services.AddPagination(pagination => pagination
@@ -196,6 +196,13 @@ On **17 and earlier the route does not exist**: a deterministic collation never 
 nondeterministic one is rejected by it outright — measured on 15.19, 16.15, and 17.11, which all answer
 `ERROR: nondeterministic collations are not supported for LIKE` — so the alternatives there are a `citext`
 column or a per-provider strategy.
+
+::: danger Do not put a `pg_trgm` index on such a column
+On a column with a nondeterministic collation, a GIN or GiST trigram index makes `LIKE` **lose rows without an error**:
+the index looks for the letters as they were typed. On 18.6 `LIKE '%novak%'` found `Novák`, `novak`, and `NOVAKOVÁ` with a
+sequential scan and one row fewer through the index. PostgreSQL tracks it as
+[BUG #20007](https://www.postgresql.org/message-id/20007-9bcd27561e4279bb@postgresql.org), open in December 2026.
+:::
 
 Note the asymmetry before reaching for both at once: `ILIKE` does **not** support nondeterministic collations
 on any major, so the collation route and `.UsePostgreSql()` are alternatives rather than a combination. That

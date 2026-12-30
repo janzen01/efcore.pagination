@@ -7,8 +7,10 @@ using Janzen.Pagination.EntityFrameworkCore.Model;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 
 using System.Collections.Concurrent;
@@ -18,6 +20,10 @@ using System.Globalization;
 using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+
+using HttpJsonOptions = Microsoft.AspNetCore.Http.Json.JsonOptions;
+using MvcJsonOptions = Microsoft.AspNetCore.Mvc.JsonOptions;
 
 namespace Janzen.Pagination.AspNetCore.OpenApi;
 
@@ -71,6 +77,12 @@ public sealed class PaginatedQueryOperationTransformer : IOpenApiOperationTransf
 		operation.Parameters ??= [];
 		RemoveGeneratedPaginateParameters(operation.Parameters);
 
+		// [ApiController] infers a bare PaginateQuery as the body, although its binder reads the query string
+		// whatever the source says. A GET with a required body is an operation no generated client can call.
+		if (context.Description.ParameterDescriptions.Any(parameter => parameter.Source == BindingSource.Body && parameter.Type == typeof(PaginateQuery))) {
+			operation.RequestBody = null;
+		}
+
 		operation.Parameters.Add(CreatePageParameter(config));
 		operation.Parameters.Add(CreateLimitParameter(config));
 		operation.Parameters.Add(CreateSortByParameter(config));
@@ -93,6 +105,7 @@ public sealed class PaginatedQueryOperationTransformer : IOpenApiOperationTransf
 		}
 
 		AddValidationErrorResponse(operation, context);
+		CompleteEnvelopeSchemas(operation, context);
 
 		return Task.CompletedTask;
 
@@ -189,6 +202,62 @@ public sealed class PaginatedQueryOperationTransformer : IOpenApiOperationTransf
 				}
 			}
 		};
+
+	}
+
+	// The generator marks only constructor parameters as required, and the members the envelope gained later are
+	// init-only, so a generated client read an always-sent `hasNextPage` as optional. Reached through the response
+	// this operation documents rather than by a schema transformer of its own, which every consumer would have to
+	// register beside this one.
+	private static void CompleteEnvelopeSchemas(OpenApiOperation operation, OpenApiOperationTransformerContext context) {
+
+		// The two pipelines serialize with options of their own and share the component, so what either may leave
+		// out stays optional. The generator reads the first ones for both.
+		var http = context.ApplicationServices.GetRequiredService<IOptions<HttpJsonOptions>>().Value.SerializerOptions;
+		var mvc = context.ApplicationServices.GetRequiredService<IOptions<MvcJsonOptions>>().Value.JsonSerializerOptions;
+
+		if (http.DefaultIgnoreCondition == JsonIgnoreCondition.WhenWritingDefault || mvc.DefaultIgnoreCondition == JsonIgnoreCondition.WhenWritingDefault) return;
+
+		bool dropsNulls = http.DefaultIgnoreCondition == JsonIgnoreCondition.WhenWritingNull || mvc.DefaultIgnoreCondition == JsonIgnoreCondition.WhenWritingNull;
+		bool writesNumbersAsStrings = (http.NumberHandling | mvc.NumberHandling).HasFlag(JsonNumberHandling.WriteAsString);
+
+		var envelopes = context.Description.SupportedResponseTypes
+			.Where(response => response.Type is { IsGenericType: true } type && type.GetGenericTypeDefinition() == typeof(PaginatedResponse<>))
+			.Select(response => operation.Responses?.GetValueOrDefault(response.StatusCode.ToString(CultureInfo.InvariantCulture)))
+			.SelectMany(documented => documented?.Content?.Values ?? [])
+			.Select(media => Resolve(media.Schema)?.Properties)
+			.OfType<IDictionary<string, IOpenApiSchema>>();
+
+		foreach (var envelope in envelopes) {
+			if (envelope.TryGetValue("meta", out var meta)) Complete(Resolve(meta));
+			// Nullable as a whole, so the generator wraps the reference: null or the links.
+			if (envelope.TryGetValue("links", out var links)) Complete(Resolve(links.OneOf?.OfType<OpenApiSchemaReference>().FirstOrDefault() ?? links));
+		}
+
+		static OpenApiSchema? Resolve(IOpenApiSchema? schema) {
+			return schema is OpenApiSchemaReference reference ? reference.RecursiveTarget : schema as OpenApiSchema;
+		}
+
+		void Complete(OpenApiSchema? schema) {
+
+			if (schema?.Properties is null) return;
+
+			schema.Required ??= new HashSet<string>(StringComparer.Ordinal);
+
+			foreach (var (name, member) in schema.Properties) {
+
+				if (!dropsNulls || member.Type?.HasFlag(JsonSchemaType.Null) != true) schema.Required.Add(name);
+
+				// The web defaults accept a number sent as a string, and the generator publishes that union on a
+				// response as well, where only a host that writes numbers as strings sends one.
+				if (!writesNumbersAsStrings && member is OpenApiSchema { Type: JsonSchemaType.Integer | JsonSchemaType.String } counter) {
+					counter.Type = JsonSchemaType.Integer;
+					counter.Pattern = null;
+				}
+
+			}
+
+		}
 
 	}
 
@@ -545,10 +614,10 @@ public sealed class PaginatedQueryOperationTransformer : IOpenApiOperationTransf
 	}
 
 	private static (string Name, string Example, string? Upper) DescribeEnum(Type type) {
-		string[] members = Enum.GetNames(type);
-		return members.Length == 0
+		string[] names = [.. PaginateValueConverter.GetEnumNames(type).Select(member => member.WireName)];
+		return names.Length == 0
 			? (type.Name, "value", null)
-			: (string.Join(" | ", members), members[0], members[^1]);
+			: (string.Join(" | ", names), names[0], names[^1]);
 	}
 
 	// Renders an optional field badge as a <code> chip appended to the parameter description, carrying the

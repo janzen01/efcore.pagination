@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
+using System.Text.Json.Serialization;
 using System.Xml;
 
 namespace Janzen.Pagination.EntityFrameworkCore.Engine;
@@ -13,6 +14,8 @@ internal static class PaginateValueConverter {
 	// One entry per type ever asked for, including the misses (a null delegate), so an unsupported type costs the
 	// interface walk once rather than on every filter value.
 	private readonly static ConcurrentDictionary<Type, Func<string, string, object?>?> ParsableParsers = new();
+
+	private readonly static ConcurrentDictionary<Type, EnumName[]> EnumNames = new();
 
 	private readonly static string[] DateOnlyFormats = ["yyyy-MM-dd"];
 
@@ -46,8 +49,35 @@ internal static class PaginateValueConverter {
 	private const DateTimeStyles TimestampStyles =
 		DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal | DateTimeStyles.AllowLeadingWhite | DateTimeStyles.AllowTrailingWhite;
 
+	/// <summary>
+	///     One declared member of an enum: the name a JSON response carries for it, which is the C# name unless
+	///     <see cref="JsonStringEnumMemberNameAttribute" /> says otherwise, the C# name, and the value.
+	/// </summary>
+	internal readonly record struct EnumName(string WireName, string Name, object Value);
+
 	private readonly static MethodInfo ParsableTemplate =
 		typeof(PaginateValueConverter).GetMethod(nameof(ParseParsable), BindingFlags.NonPublic | BindingFlags.Static)!;
+
+	/// <summary>
+	///     The declared members of <paramref name="enumType" /> in the order of their values. The parser and the
+	///     OpenAPI text both read it, so a document cannot name a value the parser refuses.
+	/// </summary>
+	internal static EnumName[] GetEnumNames(Type enumType) { return EnumNames.GetOrAdd(enumType, ReadEnumNames); }
+
+	[UnconditionalSuppressMessage(
+		"Trimming",
+		"IL2070",
+		Justification = "The trimmer keeps every field of an enum it keeps, and an enum reaches this only as the type of a declared field."
+	)]
+	private static EnumName[] ReadEnumNames(Type enumType) {
+		return [
+			.. Enum.GetNames(enumType).Select(name => new EnumName(
+				enumType.GetField(name)!.GetCustomAttribute<JsonStringEnumMemberNameAttribute>()?.Name ?? name,
+				name,
+				Enum.Parse(enumType, name)
+			))
+		];
+	}
 
 	/// <summary>
 	///     Converts one raw query-string value to <paramref name="targetType" />. Every failure names
@@ -166,21 +196,22 @@ internal static class PaginateValueConverter {
 
 			if (type.IsEnum) {
 
-				// Enums are addressed by one declared member name only — numeric forms are rejected so the filter
-				// contract is stable and well-defined (Enum.Parse otherwise accepts arbitrary numbers, including
-				// undefined [Flags] combinations). Both guards read the *trimmed* candidate, because Enum.Parse
-				// trims before it looks at anything: reading value[0] let " 1" walk past, and a bare '+' decodes
-				// to a space on the wire. A comma list goes with them — Enum.Parse OR-combines it arithmetically,
-				// so "Draft,Active" resolved to Active and silently dropped every Draft row. $in is the operator
-				// that takes several values.
-				string member = value.Trim();
+				// Enums are addressed by one declared name only, so the filter contract is stable and well-defined:
+				// Enum.Parse also takes arbitrary numbers, undefined [Flags] combinations among them, and
+				// OR-combines a comma list arithmetically, so "Draft,Active" resolved to Active and silently
+				// dropped every Draft row. $in is the operator that takes several values. The exact spelling goes
+				// first in both columns, because one member's wire name may be another member's C# name in another
+				// case.
+				string name = value.Trim();
+				var names = GetEnumNames(type);
 
-				if (char.IsAsciiDigit(member[0]) || member[0] is '-' or '+' || member.Contains(',', StringComparison.Ordinal)) {
-					throw InvalidFor(value, field);
+				foreach (var comparison in new[] { StringComparison.Ordinal, StringComparison.OrdinalIgnoreCase }) {
+					int index = Array.FindIndex(names, member => string.Equals(member.WireName, name, comparison));
+					if (index < 0) index = Array.FindIndex(names, member => string.Equals(member.Name, name, comparison));
+					if (index >= 0) return names[index].Value;
 				}
 
-				object parsed = Enum.Parse(type, member, true);
-				return Enum.IsDefined(type, parsed) ? parsed : throw InvalidFor(value, field);
+				throw InvalidFor(value, field);
 
 			}
 
