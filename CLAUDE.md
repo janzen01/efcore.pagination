@@ -480,7 +480,7 @@ independent of each other — consumers pick the extensions they need:
   **C# `15.0` pinned there**, never `latest`: under the RC SDK the IDE reads `latest` as C# 14.
 - **CPM** — every package version lives in [Directory.Packages.props](Directory.Packages.props); don't pin versions in a `.csproj`.
   The EF Core family (`Microsoft.EntityFrameworkCore`, `.Relational`, `.InMemory`, `.Sqlite`) is a **range capped below the next
-  major** (`[11.0.0, 12.0.0)` on this line, `[10.0.14, 11.0.0)` on `release/10.x`), the way
+  major** (`[11.0.1, 12.0.0)` on this line, `[10.0.16, 11.0.0)` on `release/10.x`), the way
   Npgsql caps its own: a line's engine loaded against the next EF Core major can fail at runtime, and with the cap
   a restore that resolves EF Core `12.0.0` or later reports NU1608. While a line is in preview its floor sits on
   the release candidate, until the line's first stable release (*Releasing*, step 3).
