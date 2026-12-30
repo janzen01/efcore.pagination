@@ -640,6 +640,10 @@ Gives this configuration its own `IPaginateLikeStrategy`, used for every `search
 `$contains` filter built from it. Unset by default, in which case the process-wide
 `PaginateLikeDefaults.Strategy` applies — so nothing changes for a configuration that does not call this.
 
+The core package has `PaginateLikeDefaults.Portable`. The `.PostgreSql` package has `NpgsqlLikeStrategies.ILike`, which is
+what `UsePostgreSql()` registers, and two for [ignoring diacritics](/integrations/postgresql/#ignoring-diacritics):
+`Unaccent` and `UnaccentWith(...)`.
+
 It exists because `UseLikeStrategy(...)` and `UsePostgreSql()` assign a **process-wide static**. A host holding
 two `DbContext`s on different providers cannot have both, and a strategy cannot decide for itself either:
 `BuildLike(value, pattern)` is handed no provider and no context to dispatch on. Naming the strategy on the

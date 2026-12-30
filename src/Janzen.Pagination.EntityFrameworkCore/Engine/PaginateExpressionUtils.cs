@@ -1,4 +1,5 @@
 using Janzen.Pagination.EntityFrameworkCore.Configuration;
+using Janzen.Pagination.EntityFrameworkCore.Like;
 using Janzen.Pagination.EntityFrameworkCore.Model;
 
 using Microsoft.EntityFrameworkCore;
@@ -7,6 +8,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Text;
 
 namespace Janzen.Pagination.EntityFrameworkCore.Engine;
 
@@ -66,21 +68,21 @@ internal static class PaginateExpressionUtils {
 	///     <c>ORA-01424</c> — and one that does not support an <c>ESCAPE</c> clause at all rejects every pattern
 	///     the shipped strategies build. Neither is reachable in process here, so tests cover neither.
 	///     For the same reason <paramref name="mayBeSqlServer" /> limits the characters only SQL Server can turn
-	///     into a wildcard to the queries that may run there.
+	///     into a wildcard to the queries that may run there; <paramref name="wildcardLookalikes" /> are the ones the
+	///     strategy's own call turns into one.
 	/// </remarks>
-	public static string EscapeLikePattern(string value, bool mayBeSqlServer = true) {
+	public static string EscapeLikePattern(string value, bool mayBeSqlServer = true, string wildcardLookalikes = "") {
 
-		string escaped = value
-			.Replace("\\", @"\\", StringComparison.Ordinal)
-			.Replace("%", "\\%", StringComparison.Ordinal)
-			.Replace("_", "\\_", StringComparison.Ordinal)
-			.Replace("[", "\\[", StringComparison.Ordinal);
+		// One pass, so a character that is on both lists still gets a single escape character.
+		string special = $@"\%_[{(mayBeSqlServer ? BestFitWildcards : "")}{wildcardLookalikes}";
+		var escaped = new StringBuilder(value.Length);
 
-		if (!mayBeSqlServer) return escaped;
+		foreach (char character in value) {
+			if (special.Contains(character)) escaped.Append(PaginateLikeDefaults.EscapeCharacter);
+			escaped.Append(character);
+		}
 
-		foreach (char lookalike in BestFitWildcards) escaped = escaped.Replace($"{lookalike}", $"\\{lookalike}", StringComparison.Ordinal);
-
-		return escaped;
+		return escaped.ToString();
 
 	}
 
@@ -95,7 +97,7 @@ internal static class PaginateExpressionUtils {
 
 		if (!context.UseDatabaseFunctions) return null;
 
-		string escaped = EscapeLikePattern(term, context.MayBeSqlServer);
+		string escaped = EscapeLikePattern(term, context.MayBeSqlServer, context.LikeStrategy.WildcardLookalikes);
 		return ToDatabaseParameter(Expression.Constant(startsWith ? $"{escaped}%" : $"%{escaped}%"));
 
 	}

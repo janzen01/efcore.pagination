@@ -17,6 +17,7 @@ Which SQL they become is a single **process-wide** strategy.
 |----------|---------------|-------|-------------------|
 | Portable *(default)* | nothing — it is the fallback | `EF.Functions.Like` → SQL `LIKE` | **whatever the engine does** — see below |
 | PostgreSQL | `.UsePostgreSql()` | `NpgsqlDbFunctionsExtensions.ILike` → SQL `ILIKE` | yes — for ASCII letters only in a database with the libc `C` locale, where `novák` does not find `NOVÁK` |
+| PostgreSQL, [ignoring diacritics](#ignoring-diacritics) | `.UseLikeStrategy(NpgsqlLikeStrategies.Unaccent)` | `unaccent(…) ILIKE unaccent(…)` | yes, and `novak` finds `Novák` |
 
 ```csharp
 builder.Services.AddPagination(pagination => pagination
@@ -81,7 +82,7 @@ connection. That is also how you can check this yourself against your own model.
 because `ToQueryString()` renders them that way; at run time they are parameters.
 :::
 
-Both strategies pass an explicit `ESCAPE '\'`, and the engine escapes `\`, `%`, `_` and `[` in the user's
+Every strategy passes an explicit `ESCAPE '\'`, and the engine escapes `\`, `%`, `_` and `[` in the user's
 value, so a search for `100%` matches the literal text rather than everything:
 
 ```http
@@ -102,44 +103,139 @@ that allows `ILike` gets `$ilike:…` as its example instead of
 > from the strategy. On SQL Server the common collations are already case-insensitive, so `LIKE` behaves the
 > way callers expect — but that is the collation's doing, not the library's.
 
-## A strategy of your own
+## Ignoring diacritics <Badge type="tip" text="11.0.2" />
 
-You almost certainly do not need one. `UsePostgreSql()` is the reason this extension point exists and it
-already covers the case it was built for; write your own only for a provider with a pattern-match function of
-its own, or a PostgreSQL setup where `ILIKE` is the wrong call — a `citext` column, or a custom collation.
-
-Derive from `PaginateLikeStrategyBase` and hand it the `EF.Functions` overload to call. That is the whole
-implementation both shipped strategies are, and it is what passes the `ESCAPE` argument for you:
+`ILIKE` ignores case but not diacritics: `?search=novak` does not find `Novák`. `NpgsqlLikeStrategies.Unaccent` passes both
+sides of the match through PostgreSQL's [`unaccent`](https://www.postgresql.org/docs/current/unaccent.html), and then it
+does:
 
 ```csharp
-internal sealed class CitextLikeStrategy() : PaginateLikeStrategyBase(ILikeMethod) {
+using Janzen.Pagination.PostgreSql;
 
-    private static readonly MethodInfo ILikeMethod =
-        ((MethodCallExpression)((Expression<Func<string, string, bool>>)
-            ((v, p) => EF.Functions.ILike(v, p, PaginateLikeDefaults.EscapeCharacter))
-        ).Body).Method;
+builder.Services.AddPagination(pagination => pagination
+    .AddAspNetCore()
+    .UseLikeStrategy(NpgsqlLikeStrategies.Unaccent) // instead of UsePostgreSql()
+);
+```
+```sql
+WHERE unaccent(p."Name") ILIKE unaccent(@p) ESCAPE '\'
+```
 
-    // Which operator best represents this strategy in generated docs; null = no preference.
-    public override PaginateFilterOperator? PreferredExampleOperator => PaginateFilterOperator.ILike;
+It replaces `.UsePostgreSql()`: both set the same strategy, so call one of them. To change a single resource, keep
+`.UsePostgreSql()` and put `.WithLikeStrategy(NpgsqlLikeStrategies.Unaccent)` on that configuration.
 
+The database needs the extension. In `OnModelCreating`, followed by a migration:
+
+```csharp
+modelBuilder.HasPostgresExtension("unaccent");
+```
+
+Without it every pattern match ends in a `500`, with `42883: function unaccent(text) does not exist` in the log.
+
+What to expect of it:
+
+- `search`, `$ilike`, `$sw`, and `$contains` on a string use it. `$eq` and `$in` stay exact, and so does everything over a
+  plain `IQueryable` in memory.
+- It replaces one character at a time. `muller` finds `Müller`, `mueller` does not.
+- A letter with a combining accent matches the same letter written as one character, which `ILIKE` alone
+  [tells apart](/reference/query-string/#search-and-searchby).
+- A term of nothing but combining accents is empty after `unaccent`, so it matches every row that has a value.
+- `unaccent` turns six characters into a wildcard or a backslash, the fullwidth `％` among them. The strategy names them
+  to the engine, which escapes them like the wildcards themselves.
+
+### An index for it
+
+PostgreSQL refuses `unaccent` in an index, because the function is not `IMMUTABLE`, so every search reads the whole table.
+A function of your own that is can carry one:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+CREATE FUNCTION f_unaccent(text) RETURNS text
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+AS $$ SELECT public.unaccent('public.unaccent', $1) $$;
+
+CREATE INDEX products_name_search ON "Products" USING gin (f_unaccent("Name") gin_trgm_ops);
+```
+
+Map it in the model, and hand it to `UnaccentWith`:
+
+```csharp
+public static class AppFunctions {
+    public static string Unaccent(string text) => throw new NotSupportedException();
 }
 
-builder.Services.AddPagination(p => p.UseLikeStrategy(new CitextLikeStrategy()));
+// OnModelCreating
+modelBuilder.HasDbFunction(() => AppFunctions.Unaccent(default!)).HasName("f_unaccent");
+
+// the configuration, or UseLikeStrategy for all of them
+.WithLikeStrategy(NpgsqlLikeStrategies.UnaccentWith(text => AppFunctions.Unaccent(text)))
 ```
+
+Over 200,000 rows on PostgreSQL 18.6, a search for one of them took 0.03 ms with that index and 58 ms without. Every
+searchable field needs an index of its own: `search` joins the fields with `OR`, and one without an index brings back the
+sequential scan.
+
+Two things to know about the function. `public` is the schema the extension is installed in, so change both if yours is
+elsewhere. And `IMMUTABLE` is a promise: after a change to the `unaccent` rules, run `REINDEX`.
+
+## A strategy of your own
+
+You rarely need one: the strategies above cover PostgreSQL. Write your own for a provider with a pattern-match function
+of its own, or for a comparison that needs another function or collation. `PaginateLikeStrategy.Create`
+<Badge type="tip" text="11.0.2" /> makes one of a single expression over the column and the pattern:
+
+```csharp
+using Janzen.Pagination.EntityFrameworkCore.Like;
+
+// The column already holds the text without diacritics, so only the pattern needs unaccent.
+var strategy = PaginateLikeStrategy.Create(
+    (value, pattern) => EF.Functions.ILike(
+        value,
+        EF.Functions.Unaccent(pattern),
+        PaginateLikeDefaults.EscapeCharacter
+    ),
+    PaginateFilterOperator.ILike,
+    NpgsqlLikeStrategies.Unaccent.WildcardLookalikes
+);
+
+builder.Services.AddPagination(p => p.UseLikeStrategy(strategy));
+```
+
+The two optional arguments:
+
+- `preferredExampleOperator`: the operator the generated OpenAPI examples show; without one there is no preference.
+- `wildcardLookalikes`: the characters your expression turns into `%`, `_`, or `\` after the engine escaped the pattern.
+  Name them and the engine escapes them too. Only a function that replaces characters has any, `unaccent` for one; leave
+  them out there and a caller can send a live wildcard.
+
+A strategy can also derive from `PaginateLikeStrategyBase`, which takes the `EF.Functions` method to call and passes the
+escape character itself, or implement `IPaginateLikeStrategy`.
 
 ::: danger Declare the escape character
 The pattern you are handed is **already escaped**, with `PaginateLikeDefaults.EscapeCharacter` — a single
-backslash. Whatever call you build has to declare that character as its explicit `ESCAPE` argument. Implement
-`IPaginateLikeStrategy` directly and omit it, and the escape characters stay in the pattern as literal text the
-data would have to contain: every search for a value containing `%`, `_`, `[` or `\` — or, on SQL Server, one of
+backslash. Whatever call you build has to declare that character as its explicit `ESCAPE` argument. Omit it, and the
+escape characters stay in the pattern as literal text the data would have to contain: every search for a value
+containing `%`, `_`, `[` or `\` — or, on SQL Server, one of
 [the characters escaped only there](/reference/query-string/#search-and-searchby) — silently stops matching.
 The match set only narrows, never widens — nothing can be smuggled through — but it narrows on every provider
 with no default escape character, SQLite and SQL Server among them. PostgreSQL and MySQL take `\` as their
-default escape and keep working by accident, which is what makes this easy to ship and not notice. Deriving from
-`PaginateLikeStrategyBase` is the way not to get it wrong.
+default escape and keep working by accident, which is what makes this easy to ship and not notice.
 :::
 
-Call it once at startup, before serving requests. `UseLikeStrategy` sets a static, so the last call wins — do
+On SQL Server, `LIKE` follows the collation, so the first choice there is no strategy at all: a collation that ignores case
+and accents, set with `UseCollation` on the property. Where the column has to keep its own, the comparison can name
+another. The library's tests do not run on SQL Server, so check the result on yours:
+
+```csharp
+var strategy = PaginateLikeStrategy.Create((value, pattern) => EF.Functions.Like(
+    EF.Functions.Collate(value, "Latin1_General_100_CI_AI_SC"),
+    pattern,
+    PaginateLikeDefaults.EscapeCharacter
+));
+```
+
+Call `UseLikeStrategy` once at startup, before serving requests. It sets a static, so the last call wins — do
 not switch it per request. To give one resource its own strategy instead, use
 [`WithLikeStrategy`](/reference/configuration/#withlikestrategy) on its configuration.
 
@@ -150,7 +246,7 @@ Reading it tells you which strategy is active; assigning it is the non-DI way in
 test host with no service collection:
 
 ```csharp
-PaginateLikeDefaults.Strategy = new CitextLikeStrategy();
+PaginateLikeDefaults.Strategy = NpgsqlLikeStrategies.ILike;
 ```
 
 It defaults to `PaginateLikeDefaults.Portable`, the library's own portable `LIKE` strategy, so nothing has to

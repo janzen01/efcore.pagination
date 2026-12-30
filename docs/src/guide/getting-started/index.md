@@ -42,6 +42,8 @@ both reference the core transitively, so installing either alone also works.
 | `Janzen.Pagination.EntityFrameworkCore.Model` | `PaginateQuery`, `PaginatedResponse<T>`, `PaginateFilterOperator`, `PaginateQueryException` |
 | `Janzen.Pagination.EntityFrameworkCore.Links` | `PaginateLinkContext`, only when you build links yourself |
 | `Janzen.Pagination.EntityFrameworkCore.DependencyInjection` | `AddPagination`, and **every** `AddAspNetCore` / `UsePostgreSql` / `UseNodaTime` — the add-ons declare into this one namespace on purpose, so registration reads the same whichever packages you installed |
+| `Janzen.Pagination.EntityFrameworkCore.Like` | `PaginateLikeDefaults`, `PaginateLikeStrategy`, only when you choose how text is matched |
+| `Janzen.Pagination.PostgreSql` | `NpgsqlLikeStrategies`, only for a strategy other than the one `UsePostgreSql()` registers |
 | `Janzen.Pagination.AspNetCore` | `ToPaginateQuery()`, `AddPaginationLinkHeader()`, and the `HttpRequest` overloads of `Paginate*Async` |
 | `Janzen.Pagination.AspNetCore.OpenApi` | `[PaginatedQuery<T>]`, `PaginatedQueryOperationTransformer` |
 

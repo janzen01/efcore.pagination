@@ -50,6 +50,12 @@ case-*sensitive* with no collation that changes it before 18.6. The
 yours does. Register [`UsePostgreSql()`](/integrations/postgresql/) for native `ILIKE`, or move the column to a
 type or collation that folds case on the engine you deploy on.
 
+## Search does not find text with diacritics
+
+`ILIKE` ignores case only, so `novak` does not find `Novák`. On PostgreSQL, use the strategy for
+[ignoring diacritics](/integrations/postgresql/#ignoring-diacritics). If every search then answers `500` and the log says
+`42883: function unaccent(text) does not exist`, the database is missing the `unaccent` extension.
+
 ## A value with a comma in it does not work
 
 It cannot be expressed. `$in`, `$btw` and `$contains`-on-a-collection split on `,` with **no escaping**.

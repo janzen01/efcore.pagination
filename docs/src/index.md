@@ -91,7 +91,7 @@ independent of each other, so take only the ones you need.
 | Package | Purpose |
 |---------|---------|
 | `Janzen.Pagination.EntityFrameworkCore` | Provider-agnostic query engine — fluent `PaginateConfig<T>`, filtering / sorting / search, projection, `PaginateAsync`. |
-| `Janzen.Pagination.PostgreSql` | PostgreSQL provider — case-insensitive search via native `ILIKE`. |
+| `Janzen.Pagination.PostgreSql` | PostgreSQL provider — case-insensitive search via native `ILIKE`, optionally ignoring diacritics. |
 | `Janzen.Pagination.AspNetCore` | ASP.NET Core integration — query-string model binding, `ProblemDetails`, links, OpenAPI metadata. |
 | `Janzen.Pagination.NodaTime` | NodaTime support — filter / sort / project the [seven NodaTime value types](/integrations/nodatime/) (incl. `Instant` → `DateTimeOffset`). |
 

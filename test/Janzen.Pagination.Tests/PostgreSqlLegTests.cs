@@ -1,5 +1,6 @@
 using Janzen.Pagination.EntityFrameworkCore.DependencyInjection;
 using Janzen.Pagination.EntityFrameworkCore.Like;
+using Janzen.Pagination.PostgreSql;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -204,6 +205,129 @@ public sealed class PostgreSqlLegTests(PostgreSqlFixture fixture) : IClassFixtur
 		UsePostgreSql();
 
 		Assert.Equal("Search term must not contain a null character.", await Assertions.RejectsAsync(() => Ids(Query.Search("wid\0get"))));
+	}
+
+	/// <summary>A context whose model names an <c>unaccent</c> of its own, the way the guide maps an indexable one.</summary>
+	private sealed class UnaccentDbContext(DbContextOptions<UnaccentDbContext> options) : DbContext(options) {
+
+		public DbSet<Product> Products => Set<Product>();
+
+		public static string FUnaccent(string text) { throw new NotSupportedException(); }
+
+		protected override void OnModelCreating(ModelBuilder modelBuilder) { modelBuilder.HasDbFunction(() => FUnaccent(default!)).HasName("f_unaccent"); }
+
+	}
+
+	/// <summary>
+	///     The extension, the wrapper, and the rows live in one transaction, which the context rolls back when it is disposed,
+	///     so no other test sees them.
+	/// </summary>
+	private async Task<UnaccentDbContext> CreateUnaccentContext() {
+
+		var cancellationToken = TestContext.Current.CancellationToken;
+		string connectionString;
+		await using (var other = fixture.CreateContext()) connectionString = other.Database.GetConnectionString()!;
+
+		var context = new UnaccentDbContext(new DbContextOptionsBuilder<UnaccentDbContext>().UseNpgsql(connectionString).Options);
+		await context.Database.BeginTransactionAsync(cancellationToken);
+		await context.Database.ExecuteSqlRawAsync(
+			"""
+			CREATE EXTENSION unaccent;
+			CREATE FUNCTION f_unaccent(text) RETURNS text LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+			AS $$ SELECT public.unaccent('public.unaccent', $1) $$;
+			""",
+			cancellationToken
+		);
+
+		string[] names = ["Novák", "NOVÁKOVÁ", "Příbram 5\uFF05", "a\uFF3Fb", "axb", "c\uFF3Cd", "Müller"];
+		context.Products.AddRange(names.Select((name, index) => new Product { Id = 101 + index, Name = name, Status = ProductStatus.Active, Rank = 1 }));
+		await context.SaveChangesAsync(cancellationToken);
+
+		return context;
+
+	}
+
+	private static PaginateConfig<Product> UnaccentConfig(IPaginateLikeStrategy strategy) {
+
+		return PaginateConfig<Product>.Create(b => b
+			.WithLimits(50, 50)
+			.WithTieBreaker(p => p.Id)
+			.WithLikeStrategy(strategy)
+			.Searchable("name", p => p.Name)
+			.Filterable("name", p => p.Name, PaginateFilterOperator.Eq, PaginateFilterOperator.ILike, PaginateFilterOperator.StartsWith, PaginateFilterOperator.Contains)
+		);
+
+	}
+
+	/// <summary>
+	///     Rows 4, 5, and 9 of the shared data hold a literal <c>%</c>, <c>_</c>, and <c>\</c>. The fullwidth form of each
+	///     has to find that row and its own, and never the whole table.
+	/// </summary>
+	[Theory(Skip = Gate, SkipUnless = nameof(IsAvailable))]
+	[InlineData("search:novak", new[] { 101, 102 })]
+	[InlineData("search:nováková", new[] { 102 })]
+	[InlineData("search:Nova\u0301k", new[] { 101, 102 })]
+	[InlineData("search:pribram", new[] { 103 })]
+	[InlineData("search:muller", new[] { 107 })]
+	[InlineData("search:mueller", new int[0])]
+	[InlineData("search:\u0301", new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 101, 102, 103, 104, 105, 106, 107 })]
+	[InlineData("$ilike:NOVAK", new[] { 101, 102 })]
+	[InlineData("$sw:nov", new[] { 101, 102 })]
+	[InlineData("$contains:ribr", new[] { 103 })]
+	[InlineData("$eq:Novak", new int[0])]
+	[InlineData("$eq:Novák", new[] { 101 })]
+	[InlineData("$ilike:\uFF05", new[] { 4, 103 })]
+	[InlineData("$ilike:a\uFF3Fb", new[] { 5, 104 })]
+	[InlineData("search:\uFF3C", new[] { 9, 106 })]
+	public async Task Unaccent_finds_text_regardless_of_diacritics(string criterion, int[] expected) {
+
+		await using var context = await CreateUnaccentContext();
+		var request = criterion.StartsWith("search:", StringComparison.Ordinal) ? Query.Search(criterion["search:".Length..]) : Query.Filter("name", criterion);
+
+		foreach (var strategy in new[] { NpgsqlLikeStrategies.Unaccent, NpgsqlLikeStrategies.UnaccentWith(text => UnaccentDbContext.FUnaccent(text)) }) {
+			var page = await context.Products.AsNoTracking().PageAsync<ProductDto>(request, UnaccentConfig(strategy));
+			Assert.Equal(expected, page.Items.Select(item => item.Id));
+		}
+
+	}
+
+	[Fact(Skip = Gate, SkipUnless = nameof(IsAvailable))]
+	public async Task An_index_over_the_wrapper_serves_the_search() {
+
+		await using var context = await CreateUnaccentContext();
+		var cancellationToken = TestContext.Current.CancellationToken;
+		await context.Database.ExecuteSqlRawAsync("""CREATE EXTENSION pg_trgm; CREATE INDEX name_trgm ON "Products" USING gin (f_unaccent("Name") gin_trgm_ops); SET LOCAL enable_seqscan = off;""", cancellationToken);
+
+		var strategy = NpgsqlLikeStrategies.UnaccentWith(text => UnaccentDbContext.FUnaccent(text));
+		await using var command = context.Products.ApplyPaginateFilters(Query.Search("pribram"), UnaccentConfig(strategy)).Query.CreateDbCommand();
+		Assert.Contains(@"f_unaccent(p.""Name"") ILIKE f_unaccent(@p)", command.CommandText, StringComparison.Ordinal);
+
+#pragma warning disable CA2100 // the text is EF Core's own, with its parameters still attached
+		command.CommandText = "EXPLAIN " + command.CommandText;
+#pragma warning restore CA2100
+		await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+		var plan = new List<string>();
+		while (await reader.ReadAsync(cancellationToken)) plan.Add(reader.GetString(0));
+
+		Assert.Contains(plan, line => line.Contains("name_trgm", StringComparison.Ordinal));
+
+	}
+
+	[Fact(Skip = Gate, SkipUnless = nameof(IsAvailable))]
+	public async Task The_strategy_names_every_character_the_server_turns_into_a_wildcard() {
+
+		await using var context = await CreateUnaccentContext();
+
+		var characters = await context.Database.SqlQuery<string>(
+			$"""
+			SELECT chr(code) AS "Value" FROM generate_series(1, 1114111) AS code
+			WHERE code NOT BETWEEN 55296 AND 57343 AND chr(code) NOT IN ('%', '_', '\') AND unaccent(chr(code)) ~ '[%_\\]'
+			ORDER BY code
+			"""
+		).ToListAsync(TestContext.Current.CancellationToken);
+
+		Assert.Equal(string.Concat(characters), NpgsqlLikeStrategies.Unaccent.WildcardLookalikes);
+
 	}
 
 }

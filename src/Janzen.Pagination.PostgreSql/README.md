@@ -57,6 +57,22 @@ characters a code page can turn into one of them), so a search for `100%` matche
 It also nudges the generated OpenAPI examples: a filterable string field that allows `ILike` gets `$ilike:…`
 as its example operator.
 
+## Ignoring diacritics
+
+`ILIKE` ignores case but not diacritics. To find `Novák` by `novak` as well, register the strategy that uses PostgreSQL's
+`unaccent` extension in place of `UsePostgreSql()`:
+
+```csharp
+builder.Services.AddPagination(pagination => pagination
+    .AddAspNetCore()
+    .UseLikeStrategy(NpgsqlLikeStrategies.Unaccent)
+);
+```
+
+`WithLikeStrategy(NpgsqlLikeStrategies.Unaccent)` does the same for one configuration. The extension has to be installed in the
+database, and a large table wants an index over a function of your own; [Ignoring
+diacritics](https://janzen01.github.io/efcore.pagination/v11.0.x/integrations/postgresql/#ignoring-diacritics) has both.
+
 ## Documentation
 
 - [PostgreSQL integration](https://janzen01.github.io/efcore.pagination/v11.0.x/integrations/postgresql/)
