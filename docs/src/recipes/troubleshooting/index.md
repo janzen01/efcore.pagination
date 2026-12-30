@@ -54,7 +54,8 @@ type or collation that folds case on the engine you deploy on.
 
 It cannot be expressed. `$in`, `$btw` and `$contains`-on-a-collection split on `,` with **no escaping**.
 Single-value operators take everything after the operator's colon verbatim, commas included, so
-`$eq:Smith, John` is fine — it is only the list operators that have no way through.
+`$eq:Smith, John` is fine — it is only the list operators that have no way through. Repeat the field instead:
+`filter.name=$eq:Smith, John&filter.name=$or:$eq:Doe, Jane` is the `$in`, and `$gte:` with `$lte:` is the `$btw`.
 
 ## The links are `null`, or doubly escaped
 
@@ -65,13 +66,31 @@ Single-value operators take everything after the operator's colon verbatim, comm
 - **`"next": null` on a page that clearly has more rows** — check `meta` rather than the link. If
   `currentPage` exceeds `totalPages`, the page requested is past the end and `next` is correctly absent.
 
+## "Body was inferred but the method does not allow inferred body parameters"
+
+A Minimal API handler takes `PaginateQuery` as a parameter. Only MVC has a binder for it, so the framework reads the
+parameter as a request body and refuses to build the endpoint, which takes the **whole application** down rather than
+that one route. Take the request and read the query from it:
+
+```csharp
+app.MapGet("/products", (HttpRequest http, AppDbContext db, CancellationToken ct) =>
+    db.Products.PaginateAsync<Product, ProductDto>(http.ToPaginateQuery(), config, http, ct)
+).WithPagination<ProductPaginateConfigProvider>();
+```
+
+## A range filter on an enum returns the wrong rows
+
+The model stores the enum as text, and the database compares the text. See
+[how each type is ordered](/reference/query-string/#lt-lte-gt-gte-—-comparisons).
+
 ## OpenAPI shows the wrong parameters
 
 - **Both real and framework-generated parameters** (`SortBy`, `Filters`, an object-shaped query): the
   transformer was not registered. It is what strips the generated ones —
   `AddOpenApi(o => o.AddOperationTransformer<PaginatedQueryOperationTransformer>())`.
 - **No pagination parameters at all**: the operation carries no `[PaginatedQuery<T>]` or
-  `WithPagination<T>()`, so the transformer skipped it.
+  `WithPagination<T>()`, so the transformer skipped it. Or the document comes from another generator: only
+  `Microsoft.AspNetCore.OpenApi` runs the transformer.
 - **`searchBy` is missing**: the config calls `IgnoreSearchByInQueryParam()`, which removes it from the
   contract, so documenting it would be wrong.
 - **A badge renders as literal text**: the reference UI's sanitizer dropped the class — in Scalar only a

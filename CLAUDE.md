@@ -670,8 +670,8 @@ The package version's **first component tracks the .NET / EF Core major it targe
   PR opened with `--base release/10.x` (a new PR defaults to `master`), the same title and `Backport of #<PR>`
   in its body. Linear history plus squash-only rule out a merge in either direction. Each line carries its own
   `<Version>`, `PublicAPI.Unshipped.txt` and `docs/src`, so a backport edits all three again on its branch, and
-  its README links name that line's own copy (`/v10.1.x/`). After `11.0.0` GA + 3 months the previous line
-  takes fixes on request only.
+  its README links name that line's own copy (`/v10.1.x/`). **Every backport, feature or fix, waits for the
+  maintainer's explicit word**; the work on `master` never assumes one.
 - **No four-part versions.** NuGet drops a zero fourth component (`10.1.0.0` *is* `10.1.0`) and treats `1`, `1.0`,
   `1.0.0` and `1.0.0.0` as equal, so the component count would flicker per release. Three components only.
 - Version lives in `<Version>` in [Directory.Build.props](Directory.Build.props) — there is **no MinVer** here.

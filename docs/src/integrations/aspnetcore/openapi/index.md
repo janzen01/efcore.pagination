@@ -14,6 +14,9 @@ builder.Services.AddOpenApi(options =>
 `PaginatedQueryOperationTransformer` is a plain `IOpenApiOperationTransformer`, so your app keeps ownership of
 the document name and the rest of the pipeline.
 
+**Only `Microsoft.AspNetCore.OpenApi` runs it.** Swashbuckle and NSwag generate documents of their own, where a paged
+Minimal API endpoint has no parameters at all.
+
 **Reference `Microsoft.AspNetCore.OpenApi` from the app itself**, even though this package already depends on
 it. `AddOpenApi()` comes with a source generator that emits interceptors, and the property that allows them,
 `InterceptorsNamespaces`, is set by that package's build targets, which only a direct reference imports. With the
@@ -37,7 +40,9 @@ own output caching on the OpenAPI endpoint if the cost shows up.
 
 Before adding anything, the transformer **removes the parameters the framework generated for
 `PaginateQuery`** — any query parameter whose name matches one of the six, or begins with `filter.`. Without
-that step the document would carry both the framework's guess (`SortBy`, `Filters`, …) and the real contract.
+that step the document would carry both the framework's guess (`SortBy`, `Filters`, …) and the real contract. It also
+removes the request body an `[ApiController]` infers for a `PaginateQuery` without `[FromQuery]`, because the
+[binder reads the query string](../#paginatequery-always-binds-from-the-query-string) either way.
 
 ## What it emits
 
@@ -100,6 +105,12 @@ An operation that already declares a `400` of its own — `ProducesProblem(400)`
 — keeps it untouched: the pagination `400` is added only where the operation has none, so the two never end up
 side by side on one operation.
 
+**The response envelope** is completed as well, on an operation whose success type is `PaginatedResponse<T>`. The
+framework marks only constructor parameters as `required`, so `hasNextPage` and the request echo would be optional in a
+generated client although they are always sent; every member of `meta` and `links` is `required` instead. The counters are
+plain `integer`, where the web defaults publish `integer | string` for a number a client may *send* as a string. A host
+whose JSON options leave out nulls or write numbers as strings keeps the looser schema, because there it is the true one.
+
 Exploded array parameters are what tell a client to repeat the key — `?sortBy=a:ASC&sortBy=b:DESC` — rather
 than comma-join it.
 
@@ -150,7 +161,7 @@ filterable decimal and `status` as an enum:
 > - `$or`
 
 An enum field documents its members as the value type, which is how a caller learns that enums are matched
-**by name**. The grammar line is the one the
+**by name** — the name a response carries, where `[JsonStringEnumMemberName]` gives a member one. The grammar line is the one the
 [query-string reference](/reference/query-string/#grammar) publishes, down to the brackets: everything in it
 is optional except the operator, which is why `$null` — an operator that takes no value — is a legal
 criterion on its own. `$not`, `$and` and `$or` are listed separately because they are modifiers rather than

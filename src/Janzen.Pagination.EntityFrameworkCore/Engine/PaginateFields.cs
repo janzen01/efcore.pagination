@@ -268,7 +268,8 @@ internal abstract class PaginateFilterField(
 		if (Type.IsEnum) {
 
 			// Compare on the underlying integral type, which is also what the column stores unless the model maps the
-			// enum to text — in which case this filter does not translate, which is exactly how it behaved before.
+			// enum to text. EF Core then drops the conversion and compares the text, so the order is alphabetical;
+			// nothing here can see the mapping, so the reference says it instead.
 			var underlying = Enum.GetUnderlyingType(Type);
 			object? ordinal = Convert.ChangeType(ConvertRawValue(value, Type, context), underlying, CultureInfo.InvariantCulture);
 
