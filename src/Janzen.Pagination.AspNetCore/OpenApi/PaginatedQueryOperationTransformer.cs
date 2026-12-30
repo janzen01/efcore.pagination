@@ -221,25 +221,21 @@ public sealed class PaginatedQueryOperationTransformer : IOpenApiOperationTransf
 		bool dropsNulls = http.DefaultIgnoreCondition == JsonIgnoreCondition.WhenWritingNull || mvc.DefaultIgnoreCondition == JsonIgnoreCondition.WhenWritingNull;
 		bool writesNumbersAsStrings = (http.NumberHandling | mvc.NumberHandling).HasFlag(JsonNumberHandling.WriteAsString);
 
-		foreach (var response in context.Description.SupportedResponseTypes) {
+		var envelopes = context.Description.SupportedResponseTypes
+			.Where(response => response.Type is { IsGenericType: true } type && type.GetGenericTypeDefinition() == typeof(PaginatedResponse<>))
+			.Select(response => operation.Responses?.GetValueOrDefault(response.StatusCode.ToString(CultureInfo.InvariantCulture)))
+			.SelectMany(documented => documented?.Content?.Values ?? [])
+			.Select(media => Resolve(media.Schema)?.Properties)
+			.OfType<IDictionary<string, IOpenApiSchema>>();
 
-			if (response.Type is not { IsGenericType: true } type || type.GetGenericTypeDefinition() != typeof(PaginatedResponse<>)) continue;
-			if (operation.Responses?.TryGetValue(response.StatusCode.ToString(CultureInfo.InvariantCulture), out var documented) != true) continue;
-
-			foreach (var media in documented!.Content?.Values ?? []) {
-
-				if (Resolve(media.Schema)?.Properties is not { } envelope) continue;
-
-				if (envelope.TryGetValue("meta", out var meta)) Complete(Resolve(meta));
-				// Nullable as a whole, so the generator wraps the reference: null or the links.
-				if (envelope.TryGetValue("links", out var links)) Complete(Resolve(links.OneOf?.OfType<OpenApiSchemaReference>().FirstOrDefault() ?? links));
-
-			}
-
+		foreach (var envelope in envelopes) {
+			if (envelope.TryGetValue("meta", out var meta)) Complete(Resolve(meta));
+			// Nullable as a whole, so the generator wraps the reference: null or the links.
+			if (envelope.TryGetValue("links", out var links)) Complete(Resolve(links.OneOf?.OfType<OpenApiSchemaReference>().FirstOrDefault() ?? links));
 		}
 
 		static OpenApiSchema? Resolve(IOpenApiSchema? schema) {
-			return schema is OpenApiSchemaReference reference ? reference.RecursiveTarget as OpenApiSchema : schema as OpenApiSchema;
+			return schema is OpenApiSchemaReference reference ? reference.RecursiveTarget : schema as OpenApiSchema;
 		}
 
 		void Complete(OpenApiSchema? schema) {
