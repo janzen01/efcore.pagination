@@ -240,6 +240,13 @@ original type. A parser of your own that decodes a value and then quotes the res
 of the caller's text stays in the entry, personal data included.
 :::
 
+### In access logs
+
+`search` and every `filter.<field>` value are part of the URL, so whatever records URLs records them: the access logs of
+a reverse proxy, and the framework itself, whose `Request starting` and `Request finished` entries hold the whole query
+string at `Information`. The project templates leave those entries out by logging `Microsoft.AspNetCore` from `Warning`
+up. If people search your API for names or e-mail addresses, keep it that way.
+
 ---
 
 ## Links

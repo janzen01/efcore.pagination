@@ -4,6 +4,7 @@ Task-shaped answers. Each one is self-contained.
 
 - [Role-based configurations](#role-based-configurations)
 - [Filter by a value on a child collection](#filter-by-a-value-on-a-child-collection)
+- [Filter and sort by a derived value](#filter-and-sort-by-a-derived-value)
 - [Return aggregates alongside the page](#return-aggregates-alongside-the-page)
 - [Expose the contract as metadata](#expose-the-contract-as-metadata)
 
@@ -116,6 +117,33 @@ GET /articles?filter.tag=$eq:dotnet&filter.tag=$eq:efcore
 
 That is two independent `EXISTS` clauses ANDed together, which is the set-containment semantics you want.
 
+## Filter and sort by a derived value
+
+A field is an expression, not a column. What the client sees as one value may be a condition, a count, or a value of
+the newest child row, and the list is still filtered, sorted, and paged on the server:
+
+```csharp
+// A condition the client reads as a state.
+.Filterable("state", a => a.IsHidden ? "hidden" : a.Published > DateTimeOffset.UtcNow ? "scheduled" : "live",
+    PaginateFilterOperator.Eq, PaginateFilterOperator.In
+)
+// A number of children, and a value of the newest one. The cast makes an article without comments a NULL.
+.Sortable("comments", a => a.Comments.Count)
+.Sortable("lastComment", a => a.Comments.Max(c => (DateTimeOffset?)c.CreatedAt))
+```
+
+```http
+GET /articles?filter.state=$in:scheduled,hidden&sortBy=lastComment:DESC
+```
+
+Write the same expression into the projection, so the row shows what it was filtered by. An index on a plain column
+does not serve a derived value: over a large table give the database an index on the expression, or a generated column.
+A `NULL` sorts where the database puts it: on PostgreSQL first in a descending order, so the articles without comments
+would lead the list above.
+
+A value that depends on the caller, such as "my own vote", is captured when the configuration is built. Such a
+configuration has to be built per request: unlike a role, the user is not something to cache by.
+
 ## Return aggregates alongside the page
 
 Aggregates belong in a selector, not in the automatic projection:
@@ -153,6 +181,11 @@ var facets = await matching
 return new { page.Items, page.Meta, page.Links, facets };
 ```
 
+Needing **only a number**, for a badge or a tab, takes no page at all: `await matching.CountAsync(ct)` replaces a
+list request with `limit=1` that is read for its `totalItems`. And a facet over a field the request also filters
+counts only the chosen value; drop that field's own filter from the request first if the other buckets should keep
+their numbers.
+
 Two queries, deliberately — the counts are a separate question from the page. Anything else over the match
 set works the same way (`SumAsync`, `MaxAsync`, an export that streams every row). See
 [Query composers](/reference/composers/) for what the composer validates and what it leaves alone.
@@ -176,11 +209,27 @@ public object Meta() {
         filterable   = config.FilterableFields.Select(f => new {
             name      = f.Name,
             type      = f.Type.Name,
-            operators = f.Operators.Select(op => op.ToString()),
+            operators = f.Operators.Select(Token),
         }),
     };
 
 }
+
+// What a client sends. The enum's own name, "GreaterThanOrEqual", is not a token of the query string.
+private static string Token(PaginateFilterOperator op) => op switch {
+    PaginateFilterOperator.Eq                 => "$eq",
+    PaginateFilterOperator.In                 => "$in",
+    PaginateFilterOperator.Null               => "$null",
+    PaginateFilterOperator.StartsWith         => "$sw",
+    PaginateFilterOperator.Contains           => "$contains",
+    PaginateFilterOperator.ILike              => "$ilike",
+    PaginateFilterOperator.GreaterThan        => "$gt",
+    PaginateFilterOperator.GreaterThanOrEqual => "$gte",
+    PaginateFilterOperator.LessThan           => "$lt",
+    PaginateFilterOperator.LessThanOrEqual    => "$lte",
+    PaginateFilterOperator.Between            => "$btw",
+    _ => throw new ArgumentOutOfRangeException(nameof(op), op, null),
+};
 ```
 
 The same metadata is what the [OpenAPI transformer](/integrations/aspnetcore/#openapi) reads, so the two cannot disagree.

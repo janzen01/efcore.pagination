@@ -402,7 +402,7 @@ ordering is the database's, not .NET's:
 |------------|-----------|---------------|
 | `string` | the column's **collation** | `$gt:m` returns different rows under a case-sensitive and a case-insensitive collation. The engine does not impose one. **Over a plain `IQueryable`** there is no collation to follow, so ranges and `sortBy` both use `StringComparison.InvariantCulture` — deterministic, rather than whatever culture the host happens to run under. |
 | `Guid` | the database's byte order | which is not always .NET's `Guid.CompareTo` order. The same divergence already applies to sorting a `Guid` column; filters inherit it rather than introduce it. |
-| enums | the **underlying integral value**, not the member name | so it follows declaration order. A model that maps the enum to text cannot translate this. |
+| enums | the **underlying integral value**, not the member name | so it follows declaration order — **unless the model stores the enum as text**. The comparison then runs on that text, so it is **alphabetical**: with `Draft`, `InWork`, and `Closed`, `$gt:InWork` finds no `Closed` row. No error tells the two apart, so grant a range on such a field only where the alphabet is the order you mean. The [derived operators](/reference/configuration/#operator-defaults-by-type) leave ranges out for enums. |
 | `bool` | — | `400 Filter 'x' does not support comparison operators for type 'Boolean'.` There is no ordering to ask for; use `$eq`. |
 
 A `NULL` column never matches an **un-negated** comparison, in either direction — the same three-valued logic
@@ -546,7 +546,7 @@ flowchart LR
 | `DateOnly` | `yyyy-MM-dd` only. A value carrying a time (`2026-01-03T10:00:00`) is a `400` rather than a silent match on the whole day. |
 | `TimeOnly` | `HH:mm`, `HH:mm:ss` or `HH:mm:ss.FFFFFFF` — the fractional part is **optional-width**, so one to seven digits are accepted and `10:30:00.5` needs no padding. A value carrying a date is a `400`, for the same reason. |
 | `TimeSpan` | `h:mm`, `h:mm:ss` or `h:mm:ss.FFFFFFF` — fractional digits optional-width here too (.NET's own form, colon required, optionally signed) **or** ISO-8601 `PT2H30M`. The hour component stops at `23`: `24:00:00` is a `400` rather than twenty-four *days*, and a day count is spelled `P5D`. A bare number is a `400` — `TimeSpan.TryParse` would read `2` as two *days*. So is a duration in years or months (`P1M`): those have no fixed length, and answering with a 30-day approximation would be a filter for something the caller did not ask for. |
-| enums | **by name only** and one name at a time, case-insensitive (`Active`, `active`). A numeric value is rejected however it is padded, and so is a comma-separated list — `$in` is the operator that takes several values, which means a `[Flags]` enum is addressed through its declared members. |
+| enums | **by name only** and one name at a time, case-insensitive (`Active`, `active`). A member with `[JsonStringEnumMemberName("in_work")]` is addressed by that name too, so the value a response carries works as a filter; the C# name keeps working. Where the two collide, the exact spelling decides, then the wire name. A numeric value is rejected however it is padded, and so is a comma-separated list — `$in` is the operator that takes several values, which means a `[Flags]` enum is addressed through its declared members. |
 | `Instant`, `LocalDate`, `LocalDateTime`, `LocalTime`, `OffsetDateTime`, `YearMonth`, `Duration` | ISO-8601, with the `.NodaTime` package — see [NodaTime](/integrations/nodatime/) for the per-type forms |
 | any type implementing `IParsable<TSelf>` | whatever its own `TryParse` accepts, in the invariant culture — **no registration needed** |
 | anything else | `400`, unless registered via [`PaginateTypeSupport`](/integrations/custom-types/) |
@@ -560,7 +560,9 @@ about it. `$null` is the way to match rows with no value, and the message says s
 field is unchanged — there it is a value, not an absence.
 
 **No escaping inside value lists.** `$in`, `$btw` and `$contains`-on-a-collection split on `,`; a value that
-itself contains a comma cannot be expressed. Single-value operators take the value whole, commas included.
+itself contains a comma cannot be expressed. Single-value operators take the value whole, commas included, and they
+cover almost every such case: `$gte:` plus `$lte:` for a `$btw`, `$eq:` plus `$or:$eq:` for an `$in`, and for a list
+column a `FilterableMany("tags", x => x.Tags, t => t, …)` field with `$eq:`.
 Entries are **not** trimmed: the padding in `$in:a, b` is part of the second value, exactly as it would be
 after `$eq:`. One spelling, one value, whichever operator asks for it.
 
